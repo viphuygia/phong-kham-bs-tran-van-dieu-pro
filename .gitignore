@@ -15,7 +15,10 @@ coverage/
 # Vercel & Deployments
 .vercel/
 
-# Sensitive Medical Audit Logs & Local Runtime Caches
+# Sensitive Medical Data, Secrets & Local Runtime Caches
+server_data/clinic.sqlite
+server_data/clinic_db.json
+server_data/.jwt_secret
 server_data/audit_logs.jsonl
 server_data/crawler_store.json
 server_data/*.sqlite-shm

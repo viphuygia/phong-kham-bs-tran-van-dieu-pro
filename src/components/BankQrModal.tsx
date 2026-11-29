@@ -6,6 +6,7 @@ import {
   generateVietQrUrl,
   POPULAR_VIETNAMESE_BANKS,
 } from '../utils/vietQr';
+import { showToast, showConfirm } from '../utils/uiFeedback';
 import {
   QrCode,
   X,
@@ -89,7 +90,7 @@ export const BankQrModal: React.FC<BankQrModalProps> = ({
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      alert('Vui lòng chọn file hình ảnh (PNG, JPG, WEBP)!');
+      showToast('Vui lòng chọn file hình ảnh (PNG, JPG, WEBP)!', 'warning');
       return;
     }
 
@@ -118,14 +119,21 @@ export const BankQrModal: React.FC<BankQrModalProps> = ({
   };
 
   // Xóa ảnh tùy chỉnh, quay về VietQR tạo tự động
-  const handleRemoveCustomQr = () => {
-    if (window.confirm('Bạn có chắc muốn xóa ảnh mã QR đã tải lên và dùng mã VietQR mặc định?')) {
+  const handleRemoveCustomQr = async () => {
+    const confirmed = await showConfirm({
+      title: 'Xóa ảnh mã QR tùy chỉnh',
+      message: 'Bạn có chắc muốn xóa ảnh mã QR đã tải lên và dùng mã VietQR mặc định?',
+      danger: true,
+      confirmText: 'Xóa ảnh QR',
+    });
+    if (confirmed) {
       if (onUpdateClinicSettings) {
         onUpdateClinicSettings({
           ...clinicInfo,
           bankQrImage: undefined,
         });
       }
+      showToast('Đã khôi phục mã VietQR mặc định.', 'info');
     }
   };
 

@@ -23,7 +23,8 @@ import {
 import { ClinicLayoutMode } from '../types/theme';
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
-import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
+import { matchesVietnameseSearch, getGoogleSearchUrl } from '../utils/vietnameseSearch';
+import { showToast as showGlobalToast, showPrompt } from '../utils/uiFeedback';
 import { CLINIC_MEDICATION_CATALOG } from '../data/initialData';
 import { INITIAL_CLINICAL_PROTOCOLS } from '../data/clinicalProtocols';
 import {
@@ -70,7 +71,6 @@ import {
   Square,
 } from 'lucide-react';
 import { PrescriptionReviewModal } from './PrescriptionReviewModal';
-import { getGoogleSearchUrl } from './PharmacyCatalogModal';
 import { DrugDetailPopover } from './DrugDetailPopover';
 import { PatientTrendChartModal } from './PatientTrendChartModal';
 import { BankQrModal } from './BankQrModal';
@@ -332,12 +332,18 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
     setToastMessage(`Đã nạp phác đồ "${proto.name}" (${newMeds.length} thuốc)`);
   };
 
-  const handleSaveCurrentAsProtocol = () => {
+  const handleSaveCurrentAsProtocol = async () => {
     if (medications.length === 0) {
-      alert('Vui lòng kê ít nhất 1 loại thuốc trước khi lưu thành phác đồ mẫu.');
+      showGlobalToast('Vui lòng kê ít nhất 1 loại thuốc trước khi lưu thành phác đồ mẫu.', 'warning');
       return;
     }
-    const protoName = prompt('Nhập tên phác đồ mẫu mới:', diagnosis || 'Phác đồ điều trị mới');
+    const protoName = await showPrompt({
+      title: 'Lưu phác đồ điều trị mẫu',
+      message: 'Nhập tên phác đồ mẫu mới:',
+      defaultValue: diagnosis || 'Phác đồ điều trị mới',
+      placeholder: 'VD: Tăng huyết áp + Rối loạn lipid...',
+      confirmText: 'Lưu phác đồ',
+    });
     if (!protoName || !protoName.trim()) return;
 
     const newProto: ClinicalProtocol = {
@@ -446,7 +452,7 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
   const handleQuickCreatePatient = () => {
     const cleanName = formatVietnameseFullName(quickName);
     if (!cleanName) {
-      alert('Vui lòng nhập họ và tên bệnh nhân.');
+      showGlobalToast('Vui lòng nhập họ và tên bệnh nhân.', 'warning');
       return;
     }
     const nowStr = new Date().toISOString().split('T')[0];
@@ -673,7 +679,7 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
 
   const handleSubmit = (shouldPrint: boolean) => {
     if (!selectedPatient) {
-      alert('Vui lòng chọn hoặc thêm bệnh nhân trước khi lưu đơn thuốc.');
+      showGlobalToast('Vui lòng chọn hoặc thêm bệnh nhân trước khi lưu đơn thuốc.', 'warning');
       return;
     }
 
@@ -688,7 +694,7 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
     if (!validation.valid) {
       setErrors(validation.errors);
       const firstError = Object.values(validation.errors)[0];
-      alert(`Chưa thể lưu đơn thuốc:\n- ${firstError}`);
+      showGlobalToast(`Chưa thể lưu đơn thuốc: ${firstError}`, 'error');
       return;
     }
 

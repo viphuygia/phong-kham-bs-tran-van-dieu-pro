@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, ShieldCheck, Delete, ArrowRight, KeyRound, AlertCircle, ShieldAlert } from 'lucide-react';
+import { getAuthHeaders } from '../utils/authClient';
 
 interface PinLockModalProps {
   isLocked: boolean;
@@ -49,7 +50,7 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
     try {
       fetch('/api/security/audit-event', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ action, status, details }),
       }).catch(() => {});
     } catch {}

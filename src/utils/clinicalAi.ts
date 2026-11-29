@@ -354,7 +354,7 @@ export async function queryClinicalAi(
 
     const response = await fetch('/api/ai/assistant', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ action, ...payload }),
       signal: controller.signal,
     });

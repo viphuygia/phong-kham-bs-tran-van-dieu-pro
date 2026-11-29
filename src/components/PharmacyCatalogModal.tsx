@@ -29,13 +29,9 @@ import {
 } from 'lucide-react';
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
-import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
+import { matchesVietnameseSearch, getGoogleSearchUrl } from '../utils/vietnameseSearch';
 import { ensure3000ClinicDrugs } from '../data/vietnam3000DrugsGenerator';
-
-export const getGoogleSearchUrl = (name: string, activeIngredient?: string): string => {
-  const query = [name, activeIngredient, 'dược thư chỉ định liều dùng tác dụng'].filter(Boolean).join(' ');
-  return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-};
+import { showConfirm } from '../utils/uiFeedback';
 import { lookupDrugFromPharmacopoeia } from '../utils/clinicalAi';
 import { EXPANDED_OUTPATIENT_MEDICATIONS } from '../data/expandedMedications';
 import { ESSENTIAL_CLINIC_DRUGS_150 } from '../data/essentialClinicDrugs150';
@@ -390,12 +386,14 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
   };
 
   // Auto Clean & Deduplicate All
-  const handleAutoCleanAll = () => {
-    if (
-      !confirm(
-        `Thao tác này sẽ tự động:\n1. Gộp tất cả các thuốc trùng tên / trùng hoạt chất (giữ lại bản ghi đầy đủ nhất).\n2. Chuẩn hóa nhóm dược lý cho các thuốc bị gán sai nhóm do AI hoặc bot cào.\n\nBạn có chắc chắn muốn thực hiện?`
-      )
-    ) {
+  const handleAutoCleanAll = async () => {
+    const ok = await showConfirm({
+      title: 'Dọn dẹp & chuẩn hóa kho thuốc',
+      message:
+        `Thao tác này sẽ tự động:\n1. Gộp tất cả các thuốc trùng tên / trùng hoạt chất (giữ lại bản ghi đầy đủ nhất).\n2. Chuẩn hóa nhóm dược lý cho các thuốc bị gán sai nhóm do AI hoặc bot cào.\n\nBạn có chắc chắn muốn thực hiện?`,
+      confirmText: 'Thực hiện ngay',
+    });
+    if (!ok) {
       return;
     }
 
@@ -412,12 +410,13 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
   };
 
   // Fix All Misclassified Drugs Only
-  const handleFixAllMisclassified = () => {
-    if (
-      !confirm(
-        `Xác nhận tự động chuyển toàn bộ ${auditReport.misclassifiedAlerts.length} thuốc đang bị gán sai nhóm (do AI/cào) sang đúng nhóm dược lý chuẩn?`
-      )
-    ) {
+  const handleFixAllMisclassified = async () => {
+    const ok = await showConfirm({
+      title: 'Chuẩn hóa nhóm dược lý',
+      message: `Xác nhận tự động chuyển toàn bộ ${auditReport.misclassifiedAlerts.length} thuốc đang bị gán sai nhóm (do AI/cào) sang đúng nhóm dược lý chuẩn?`,
+      confirmText: 'Chuẩn hóa',
+    });
+    if (!ok) {
       return;
     }
 
@@ -441,20 +440,22 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
   };
 
   // 🧹 Quét & Lọc Trùng Kho Thuốc theo DrugDeduplicator
-  const handleScanAndDeduplicateCatalog = () => {
+  const handleScanAndDeduplicateCatalog = async () => {
     const { cleanCatalog, removedCount } = deduplicateDrugCatalog(catalog);
     if (removedCount === 0) {
       showToast(`✓ Kho thuốc đang có ${catalog.length} thuốc hoàn toàn sạch, không phát hiện thuốc trùng lặp nào!`);
       return;
     }
 
-    if (
-      !confirm(
+    const ok = await showConfirm({
+      title: 'Lọc thuốc trùng lặp',
+      message:
         `🧹 BỘ LỌC CHỐNG TRÙNG THUỐC (DrugDeduplicator) phát hiện ${removedCount} thuốc trùng lặp trong kho ${catalog.length} thuốc.\n\n` +
         `Các thuốc trùng sẽ được tự động gộp (giữ lại bản ghi đầy đủ hoạt chất, hàm lượng, hướng dẫn và cảnh báo nhất).\n\n` +
-        `Bạn có chắc chắn muốn làm sạch và lưu ngay lên Supabase + Local Cache?`
-      )
-    ) {
+        `Bạn có chắc chắn muốn làm sạch và lưu ngay?`,
+      confirmText: 'Lọc trùng ngay',
+    });
+    if (!ok) {
       return;
     }
 
@@ -465,7 +466,7 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
   };
 
   // ⚡ Nạp Nhanh Bộ 150+ Thuốc Thiết Yếu Phòng Khám
-  const handleLoadEssential150Drugs = () => {
+  const handleLoadEssential150Drugs = async () => {
     const existingBrandKeys = new Set<string>();
     const existingInnKeys = new Set<string>();
 
@@ -499,14 +500,16 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
       return;
     }
 
-    if (
-      !confirm(
+    const ok = await showConfirm({
+      title: 'Nạp bộ 150+ thuốc thiết yếu',
+      message:
         `⚡ XÁC NHẬN NẠP NHANH BỘ 150+ THUỐC THIẾT YẾU PHÒNG KHÁM:\n` +
         `- Số thuốc MỚI sẽ nạp: +${newToAdd.length} thuốc (chuẩn 11 chuyên khoa, liều dùng, hướng dẫn)\n` +
         `- Số thuốc trùng lặp đã tự động bỏ qua: ${skippedCount} thuốc\n\n` +
-        `Dữ liệu sẽ được nạp và lưu ngay lập tức lên Supabase + Local Cache với 1 cú nhấp chuột.`
-      )
-    ) {
+        `Dữ liệu sẽ được nạp và lưu ngay lập tức vào hệ thống.`,
+      confirmText: 'Nạp ngay',
+    });
+    if (!ok) {
       return;
     }
 
@@ -520,7 +523,7 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
   };
 
   // ⚡ Nạp Mở Rộng Kho Thuốc Việt Nam (267+ Biệt Dược Thị Trường VN - Non-AI Exclusion List)
-  const handleLoadVietnamMarketCatalog = () => {
+  const handleLoadVietnamMarketCatalog = async () => {
     const { newDrugs, skippedCount } = filterNewDrugsOnly(catalog, VIETNAM_MARKET_DRUGS_CATALOG);
 
     if (newDrugs.length === 0) {
@@ -528,14 +531,16 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
       return;
     }
 
-    if (
-      !confirm(
+    const ok = await showConfirm({
+      title: 'Nạp kho thuốc thị trường Việt Nam',
+      message:
         `⚡ XÁC NHẬN NẠP MỞ RỘNG KHO THUỐC VIỆT NAM (260+ THUỐC):\n` +
         `- Số thuốc MỚI sẽ nạp: +${newDrugs.length} thuốc (phủ rộng cả 11 chuyên khoa, biệt dược lưu hành tại VN, SĐK, giá tham khảo, liều chuẩn)\n` +
         `- Số thuốc trùng lặp đã tự động loại trừ (Exclusion List): ${skippedCount} thuốc\n\n` +
-        `Dữ liệu sẽ được nạp và lưu ngay lập tức lên Supabase + Local Cache với 1 cú nhấp chuột.`
-      )
-    ) {
+        `Dữ liệu sẽ được nạp và lưu ngay lập tức vào hệ thống.`,
+      confirmText: 'Nạp ngay',
+    });
+    if (!ok) {
       return;
     }
 
@@ -623,12 +628,13 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
   };
 
   // Load 44+ essential outpatient drugs
-  const handleLoadFullOutpatientPack = () => {
-    if (
-      !confirm(
-        `Thao tác này sẽ nạp bộ 44+ thuốc thông dụng nhất của Dược Thư Quốc Gia Việt Nam vào kho thuốc phòng khám. Các thuốc trùng tên sẽ được cập nhật. Bạn có chắc chắn muốn nạp?`
-      )
-    ) {
+  const handleLoadFullOutpatientPack = async () => {
+    const ok = await showConfirm({
+      title: 'Nạp bộ thuốc Dược Thư Quốc Gia',
+      message: `Thao tác này sẽ nạp bộ 44+ thuốc thông dụng nhất của Dược Thư Quốc Gia Việt Nam vào kho thuốc phòng khám. Các thuốc trùng tên sẽ được cập nhật. Bạn có chắc chắn muốn nạp?`,
+      confirmText: 'Nạp ngay',
+    });
+    if (!ok) {
       return;
     }
 

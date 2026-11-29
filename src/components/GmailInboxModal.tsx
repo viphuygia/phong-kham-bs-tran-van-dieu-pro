@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { showToast } from '../utils/uiFeedback';
 import {
   Mail,
   X,
@@ -406,8 +407,9 @@ export const GmailInboxModal: React.FC<GmailInboxModalProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            alert(
-                              `Đã mở tệp đính kèm: ${selectedEmail.attachmentName}\nDữ liệu xét nghiệm đã sẵn sàng đối chiếu cùng Trợ lý Gemini AI!`
+                            showToast(
+                              `Đã mở tệp đính kèm: ${selectedEmail.attachmentName}\nDữ liệu xét nghiệm đã sẵn sàng đối chiếu cùng Trợ lý Gemini AI!`,
+                              'success'
                             )
                           }
                           className="min-h-[36px] px-3 py-1 bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white rounded-md font-bold text-xs shadow-2xs border border-emerald-700 dark:border-emerald-500"

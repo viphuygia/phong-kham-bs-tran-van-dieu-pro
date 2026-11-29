@@ -8,6 +8,7 @@ import { MedicationCatalogItem } from '../types/medical';
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
 import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
+import { showConfirm } from '../utils/uiFeedback';
 import {
   getCrawlerStatus,
   getPendingCrawledDrugs,
@@ -46,7 +47,7 @@ import {
   ExternalLink,
   Zap,
 } from 'lucide-react';
-import { getGoogleSearchUrl } from './PharmacyCatalogModal';
+import { getGoogleSearchUrl } from '../utils/vietnameseSearch';
 import { ESSENTIAL_CLINIC_DRUGS_150 } from '../data/essentialClinicDrugs150';
 import { getDrugCanonicalKey, isDuplicateDrug } from '../utils/drugDeduplicator';
 
@@ -209,7 +210,7 @@ export const CrawlerBotModal: React.FC<CrawlerBotModalProps> = ({
   };
 
   // ⚡ Nạp Nhanh Bộ 150+ Thuốc Thiết Yếu Phòng Khám
-  const handleQuickLoad150 = () => {
+  const handleQuickLoad150 = async () => {
     const existingBrandKeys = new Set<string>();
     const existingInnKeys = new Set<string>();
 
@@ -243,14 +244,16 @@ export const CrawlerBotModal: React.FC<CrawlerBotModalProps> = ({
       return;
     }
 
-    if (
-      !confirm(
+    const confirmed = await showConfirm({
+      title: 'Nạp bộ 150+ thuốc thiết yếu',
+      message:
         `⚡ XÁC NHẬN NẠP NHANH BỘ 150+ THUỐC THIẾT YẾU PHÒNG KHÁM:\n` +
         `- Số thuốc MỚI sẽ nạp: +${newToAdd.length} thuốc (chuẩn 11 chuyên khoa, liều dùng, hướng dẫn)\n` +
         `- Số thuốc trùng lặp đã tự động bỏ qua: ${skipped} thuốc\n\n` +
-        `Thuốc sẽ được nạp trực tiếp vào kho phòng khám và lưu ngay lên Supabase.`
-      )
-    ) {
+        `Thuốc sẽ được nạp trực tiếp vào kho phòng khám và lưu ngay vào CSDL.`,
+      confirmText: 'Nạp ngay',
+    });
+    if (!confirmed) {
       return;
     }
 

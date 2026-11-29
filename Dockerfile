@@ -1,15 +1,30 @@
 # =========================================================================
-# PHÒNG KHÁM BS. TRẦN VĂN DIỆU - LOCAL-FIRST DOCKER IMAGE (SQLITE + CLOUDFLARED)
+# PHÒNG KHÁM BS. TRẦN VĂN DIỆU - MULTI-STAGE DOCKERFILE (NHẸ & BẢO MẬT)
 # =========================================================================
-FROM node:22-bookworm-slim
+
+# --- Stage 1: Builder (Biên dịch better-sqlite3 & Vite Production) ---
+FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 
-# Cài đặt công cụ build native cho better-sqlite3 + tải cloudflared chính thức cho Linux
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     make \
     g++ \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY package*.json ./
+RUN npm ci || npm install
+
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+# --- Stage 2: Production Runner (Siêu nhẹ, không compiler, non-root) ---
+FROM node:22-bookworm-slim AS runner
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
   && ARCH=$(dpkg --print-architecture) \
@@ -18,21 +33,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && chmod +x /usr/local/bin/cloudflared \
   && rm -rf /var/lib/apt/lists/*
 
-# Cài đặt dependencies
-COPY package*.json ./
-RUN npm install
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/api ./api
+COPY --from=builder /app/src/data ./src/data
+COPY --from=builder /app/src/utils ./src/utils
+COPY --from=builder /app/src/types ./src/types
+COPY --from=builder /app/server.ts ./server.ts
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
-# Copy mã nguồn và build giao diện Vite Production
-COPY . .
-RUN npm run build \
-  && mkdir -p /app/server_data
+RUN mkdir -p /app/server_data && chown -R node:node /app
 
 ENV NODE_ENV=production
 ENV PORT=3000
 
 EXPOSE 3000
 
-# Thư mục lưu trữ dữ liệu SQLite (WAL) bên ngoài container
 VOLUME ["/app/server_data"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
+
+USER node
 
 CMD ["npx", "tsx", "server.ts", "--prod"]

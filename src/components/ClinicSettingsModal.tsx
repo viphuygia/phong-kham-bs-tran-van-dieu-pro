@@ -3,6 +3,7 @@ import { ClinicSettings } from '../types/medical';
 import { Building, X, CreditCard, DollarSign, Upload, QrCode, Trash2, Crop, Sparkles } from 'lucide-react';
 import { POPULAR_VIETNAMESE_BANKS, generateVietQrUrl } from '../utils/vietQr';
 import { ImageCropperModal } from './ImageCropperModal';
+import { showToast } from '../utils/uiFeedback';
 
 interface ClinicSettingsModalProps {
   isOpen: boolean;
@@ -62,7 +63,7 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      alert('Vui lòng chọn file hình ảnh (PNG, JPG, WEBP)!');
+      showToast('Vui lòng chọn file hình ảnh (PNG, JPG, WEBP)!', 'warning');
       return;
     }
     const reader = new FileReader();

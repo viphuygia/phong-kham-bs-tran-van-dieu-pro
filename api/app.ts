@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import dotenv from 'dotenv';
 import { crawlerService } from './crawlerService.js';
 import { dbService } from './databaseService.js';
@@ -10,7 +11,8 @@ dotenv.config();
 
 export const app = express();
 
-app.use(express.json({ limit: '1mb' }));
+app.use(compression({ threshold: 1024 }));
+app.use(express.json({ limit: '5mb' }));
 
 // ================= BẢO MẬT & SECURITY HARDENING (LUẬT 116/2025/QH15 & NĐ 333/2026/NĐ-CP) =================
 app.use((_req, res, next) => {
@@ -73,6 +75,17 @@ export function recordAdminAuthFailure(ip: string): number {
 export function resetAdminAuthFailures(ip: string): void {
   adminAuthLockoutMap.delete(ip);
 }
+
+// Dọn dẹp định kỳ bộ nhớ rate-limit & lockout để tránh rò rỉ RAM khi chạy server dài ngày
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, rec] of rateLimitMap.entries()) {
+    if (now > rec.resetTime) rateLimitMap.delete(ip);
+  }
+  for (const [ip, rec] of adminAuthLockoutMap.entries()) {
+    if (rec.lockedUntil && now > rec.lockedUntil) adminAuthLockoutMap.delete(ip);
+  }
+}, 5 * 60 * 1000).unref();
 
 // Hàm làm sạch dữ liệu đầu vào chống XSS, Prototype Pollution & Injection độc hại
 export function sanitizeInput<T>(input: T): T {
@@ -276,47 +289,58 @@ apiRouter.post('/auth/login-admin', async (req, res) => {
   }
 });
 
-// 2. Đăng nhập Google SSO (One-Click Google Login / ID Token / Supabase Profile)
+// 2. Đăng nhập Google SSO (Bắt buộc xác thực Google ID Token; email trực tiếp chỉ gửi yêu cầu PENDING)
 apiRouter.post('/auth/google', async (req, res) => {
   try {
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
-    const { credential, email: directEmail, name: directName, picture: directPicture } = req.body || {};
+    const { credential, email: directEmail, name: directName } = req.body || {};
 
-    let userEmail = directEmail ? String(directEmail).toLowerCase().trim() : '';
+    let userEmail = '';
     let userName = directName ? String(directName) : '';
-    let userAvatar = directPicture ? String(directPicture) : '';
+    let userAvatar = '';
+    let isVerifiedGoogleToken = false;
 
-    // Nếu gửi kèm Google Credential (JWT ID Token từ Google Identity Services), giải mã & xác thực
+    // Bắt buộc xác thực Google ID Token trực tiếp qua Google tokeninfo endpoint
     if (credential) {
       try {
-        const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+        const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(String(credential))}`);
         if (verifyRes.ok) {
           const googleData = await verifyRes.json();
-          if (googleData.email) {
-            userEmail = googleData.email.toLowerCase().trim();
+          const expectedClientId = (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+          const isEmailVerified = googleData.email_verified === true || googleData.email_verified === 'true';
+          const isAudienceValid = !expectedClientId || googleData.aud === expectedClientId;
+
+          if (googleData.email && isEmailVerified && isAudienceValid) {
+            userEmail = String(googleData.email).toLowerCase().trim();
             userName = googleData.name || userName;
-            userAvatar = googleData.picture || userAvatar;
-          }
-        } else {
-          // Fallback: decode JWT payload trực tiếp
-          const parts = String(credential).split('.');
-          if (parts.length === 3) {
-            const rawPayload = Buffer.from(parts[1], 'base64').toString('utf-8');
-            const parsed = JSON.parse(rawPayload);
-            if (parsed.email) {
-              userEmail = parsed.email.toLowerCase().trim();
-              userName = parsed.name || userName;
-              userAvatar = parsed.picture || userAvatar;
-            }
+            userAvatar = googleData.picture || '';
+            isVerifiedGoogleToken = true;
           }
         }
       } catch (tokenErr) {
-        console.warn('[Auth] Lỗi giải mã Google Token:', tokenErr);
+        console.warn('[Auth] Lỗi xác thực Google ID Token:', tokenErr);
       }
+
+      if (!isVerifiedGoogleToken) {
+        await dbService.recordAuditLog({
+          action: 'GOOGLE_TOKEN_VERIFY_FAILED',
+          ip: clientIp,
+          status: 'BLOCKED',
+          userAgent: req.headers['user-agent'],
+          details: { reason: 'INVALID_OR_UNVERIFIED_ID_TOKEN' },
+        });
+        return res.status(401).json({
+          success: false,
+          error: 'Mã xác thực Google ID Token không hợp lệ hoặc đã hết hạn.',
+        });
+      }
+    } else if (directEmail) {
+      // Không có Google ID Token: chỉ cho phép gửi yêu cầu xin quyền PENDING cho email mới, tuyệt đối không cấp JWT
+      userEmail = String(directEmail).toLowerCase().trim();
     }
 
     if (!userEmail) {
-      return res.status(400).json({ success: false, error: 'Không nhận diện được địa chỉ email từ Google' });
+      return res.status(400).json({ success: false, error: 'Không nhận diện được địa chỉ email hợp lệ' });
     }
 
     const adminEmail = (process.env.ADMIN_EMAIL || 'tranminhhuy3031998@gmail.com').toLowerCase().trim();
@@ -325,8 +349,25 @@ apiRouter.post('/auth/google', async (req, res) => {
     // Tìm trong danh sách ủy quyền
     let user = await dbService.getAuthorizedUser(userEmail);
 
-    if (isMasterAdmin) {
-      // Tự động gán quyền SUPER_ADMIN và APPROVED cho Master Admin
+    if (!isVerifiedGoogleToken) {
+      // Chặn triệt để Auth Bypass: email không có Google ID Token không được phép đăng nhập tài khoản đã APPROVED hoặc Admin
+      if (isMasterAdmin || (user && user.status === 'APPROVED')) {
+        await dbService.recordAuditLog({
+          action: 'GOOGLE_DIRECT_EMAIL_BYPASS_BLOCKED',
+          ip: clientIp,
+          status: 'BLOCKED',
+          userAgent: req.headers['user-agent'],
+          details: { targetEmail: userEmail },
+        });
+        return res.status(403).json({
+          success: false,
+          error: 'Tài khoản đã kích hoạt bắt buộc đăng nhập qua nút Google SSO hợp lệ hoặc tab Master Admin (kèm mật khẩu).',
+        });
+      }
+    }
+
+    if (isMasterAdmin && isVerifiedGoogleToken) {
+      // Tự động gán quyền SUPER_ADMIN và APPROVED cho Master Admin khi có Google ID Token hợp lệ
       user = await dbService.upsertAuthorizedUser({
         email: userEmail,
         full_name: userName || 'Bác Sĩ Trần Văn Diệu',
@@ -336,7 +377,7 @@ apiRouter.post('/auth/google', async (req, res) => {
         approved_by: 'AUTO_MASTER_MATCH',
       });
     } else if (!user) {
-      // Người dùng mới xin quyền -> tạo PENDING (Phòng chờ)
+      // Người dùng mới xin quyền -> tạo PENDING (Phòng chờ), không cấp JWT
       user = await dbService.upsertAuthorizedUser({
         email: userEmail,
         full_name: userName || userEmail.split('@')[0],
@@ -350,14 +391,14 @@ apiRouter.post('/auth/google', async (req, res) => {
         ip: clientIp,
         status: 'SUCCESS',
         userAgent: req.headers['user-agent'],
-        details: { email: userEmail, fullName: userName },
+        details: { email: userEmail, fullName: userName, verifiedToken: isVerifiedGoogleToken },
       });
 
       return res.json({
         success: true,
         status: 'PENDING',
         user,
-        message: 'Tài khoản đang chờ Bác sĩ Trần Văn Diệu phê duyệt.',
+        message: 'Yêu cầu đã được ghi nhận và đang chờ Bác sĩ Trần Văn Diệu phê duyệt.',
       });
     }
 
@@ -385,7 +426,7 @@ apiRouter.post('/auth/google', async (req, res) => {
       });
     }
 
-    // Tài khoản đã APPROVED -> cấp JWT Token
+    // Chỉ cấp JWT khi Google ID Token đã được xác thực hợp lệ
     const token = signToken({
       email: user.email,
       role: user.role,
@@ -610,7 +651,7 @@ apiRouter.get('/security/audit-logs', authMiddleware, adminOnlyMiddleware, async
   }
 });
 
-apiRouter.post('/security/audit-event', async (req, res) => {
+apiRouter.post('/security/audit-event', authMiddleware, async (req, res) => {
   try {
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
     const { action, status, details } = req.body || {};
@@ -711,8 +752,8 @@ KẾT LUẬN: Đưa ra ĐIỂM AN TOÀN ĐƠN THUỐC (0 - 100 điểm) và Khuy
   }
 });
 
-// AI Assistant Legacy
-apiRouter.post('/ai/assistant', async (req, res) => {
+// AI Assistant Legacy (Bảo vệ bằng authMiddleware)
+apiRouter.post('/ai/assistant', authMiddleware, async (req, res) => {
   try {
     const { action, diagnosis, symptoms, patientName, patientAge, allergies, medications, question, model: preferredModel } = req.body;
 

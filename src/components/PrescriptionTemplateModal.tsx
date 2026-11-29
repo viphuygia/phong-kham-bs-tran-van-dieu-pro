@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { PrescriptionTemplateSettings } from '../types/medical';
 import { DEFAULT_PRESCRIPTION_TEMPLATE } from '../data/initialData';
+import { showConfirm, showToast } from '../utils/uiFeedback';
 import {
   FileText,
   X,
@@ -72,12 +73,19 @@ export const PrescriptionTemplateModal: React.FC<PrescriptionTemplateModalProps>
     }, 500);
   };
 
-  const handleReset = () => {
-    if (confirm('Khôi phục mẫu toa thuốc về chuẩn mặc định của Bộ Y Tế?')) {
+  const handleReset = async () => {
+    const ok = await showConfirm({
+      title: 'Khôi phục mẫu toa thuốc',
+      message: 'Khôi phục mẫu toa thuốc về chuẩn mặc định của Bộ Y Tế?',
+      danger: true,
+      confirmText: 'Khôi phục',
+    });
+    if (ok) {
       setFormData({
         ...DEFAULT_PRESCRIPTION_TEMPLATE,
         doctorSignatureName: doctorDefaultName,
       });
+      showToast('Đã khôi phục mẫu toa thuốc chuẩn Bộ Y Tế.', 'info');
     }
   };
 

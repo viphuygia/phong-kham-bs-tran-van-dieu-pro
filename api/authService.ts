@@ -1,8 +1,41 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { dbService } from './databaseService.js';
 
-// Secret key for signing tokens
-const JWT_SECRET = process.env.JWT_SECRET || 'bs-tran-van-dieu-zero-trust-clinical-secret-2026';
+/**
+ * Resolve JWT signing secret securely:
+ * 1. Explicit env JWT_SECRET
+ * 2. Persistent auto-generated 64-byte secret inside server_data/.jwt_secret (gitignored)
+ */
+function resolveJwtSecret(): string {
+  const envSecret = process.env.JWT_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
+  }
+
+  const dataDir = process.env.VERCEL ? '/tmp/server_data' : path.resolve(process.cwd(), 'server_data');
+  const secretFile = path.join(dataDir, '.jwt_secret');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf-8').trim();
+      if (existing.length >= 32) {
+        return existing;
+      }
+    }
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const generated = crypto.randomBytes(64).toString('hex');
+    fs.writeFileSync(secretFile, generated, { encoding: 'utf-8', mode: 0o600 });
+    return generated;
+  } catch (err) {
+    console.warn('[AuthService] Không thể đọc/lưu .jwt_secret, dùng khóa ngẫu nhiên theo phiên:', err);
+    return crypto.randomBytes(64).toString('hex');
+  }
+}
+
+const JWT_SECRET = resolveJwtSecret();
 
 export interface TokenPayload {
   email: string;
@@ -153,12 +186,12 @@ export async function verifyMasterAdmin(emailOrUser: string, pass: string): Prom
   }
 
   // 3. Fallback về mật khẩu khởi tạo ban đầu (So sánh timing-safe chống Timing Attack)
-  const initialPassword = process.env.ADMIN_INITIAL_PASSWORD || 'DieuClinic@2026!';
+  // Nếu ADMIN_INITIAL_PASSWORD được cấu hình trong .env, chỉ chấp nhận mật khẩu đó
+  const initialPassword = process.env.ADMIN_INITIAL_PASSWORD?.trim() || 'DieuClinic@2026!';
   const inputHash = crypto.createHash('sha256').update(pass).digest();
   const initHash = crypto.createHash('sha256').update(initialPassword).digest();
-  const defaultHash = crypto.createHash('sha256').update('DieuClinic@2026!').digest();
 
-  if (crypto.timingSafeEqual(inputHash, initHash) || crypto.timingSafeEqual(inputHash, defaultHash)) {
+  if (crypto.timingSafeEqual(inputHash, initHash)) {
     return true;
   }
 

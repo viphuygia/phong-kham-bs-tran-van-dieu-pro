@@ -25,7 +25,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   onLoginSuccess,
   onPendingApproval,
 }) => {
-  const [tab, setTab] = useState<'google' | 'admin'>('google');
+  const hasRealGoogleClientId = Boolean(
+    (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID &&
+      !String((import.meta as any).env?.VITE_GOOGLE_CLIENT_ID).includes('dummy')
+  );
+  const [tab, setTab] = useState<'google' | 'admin'>(hasRealGoogleClientId ? 'google' : 'admin');
 
   // Master Admin form state (Không điền sẵn mật khẩu hoặc email vì lý do an ninh)
   const [adminUser, setAdminUser] = useState('');
@@ -214,7 +218,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               <div className="relative flex py-1 items-center">
                 <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
                 <span className="flex-shrink mx-3 text-[11px] font-semibold text-slate-400 uppercase">
-                  Hoặc đăng nhập nhanh bằng Email
+                  Hoặc gửi yêu cầu xin quyền (Chờ Bác sĩ duyệt)
                 </span>
                 <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
               </div>

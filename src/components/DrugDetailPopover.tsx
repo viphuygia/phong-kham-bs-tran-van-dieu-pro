@@ -1,7 +1,7 @@
 import React, { useState, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MedicationCatalogItem } from '../types/medical';
-import { getGoogleSearchUrl } from './PharmacyCatalogModal';
+import { getGoogleSearchUrl } from '../utils/vietnameseSearch';
 import { formatMealTiming } from '../utils/medicationSchedule';
 import {
   Globe,

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Prescription, Patient, MedicationCatalogItem, ClinicSettings } from '../types/medical';
+import { showToast } from '../utils/uiFeedback';
 import {
   BarChart3,
   TrendingUp,
@@ -231,7 +232,7 @@ export const ClinicReportsModal: React.FC<ClinicReportsModalProps> = ({
       link.click();
       document.body.removeChild(link);
     } catch (err) {
-      alert('Không thể xuất file CSV: ' + String(err));
+      showToast('Không thể xuất file CSV: ' + String(err), 'error');
     }
   };
 
@@ -270,7 +271,7 @@ export const ClinicReportsModal: React.FC<ClinicReportsModalProps> = ({
       link.click();
       document.body.removeChild(link);
     } catch (err) {
-      alert('Không thể xuất file CSV kho dược: ' + String(err));
+      showToast('Không thể xuất file CSV kho dược: ' + String(err), 'error');
     }
   };
 

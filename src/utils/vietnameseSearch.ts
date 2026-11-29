@@ -54,3 +54,10 @@ export function buildSearchIndexString(...parts: (string | number | undefined | 
     .join(' ');
   return removeVietnameseTones(combined);
 }
+
+export function getGoogleSearchUrl(name: string, activeIngredient?: string): string {
+  const query = [name, activeIngredient, 'dược thư chỉ định liều dùng tác dụng']
+    .filter(Boolean)
+    .join(' ');
+  return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+}

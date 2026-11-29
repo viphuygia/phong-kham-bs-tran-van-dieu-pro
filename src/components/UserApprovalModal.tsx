@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { showConfirm } from '../utils/uiFeedback';
 import {
   Users,
   CheckCircle2,
@@ -121,7 +122,13 @@ export const UserApprovalModal: React.FC<UserApprovalModalProps> = ({
   };
 
   const handleRevoke = async (email: string) => {
-    if (!window.confirm(`Bạn có chắc muốn thu hồi quyền truy cập của ${email}?`)) {
+    const ok = await showConfirm({
+      title: 'Thu hồi quyền truy cập',
+      message: `Bạn có chắc muốn thu hồi quyền truy cập của ${email}?`,
+      danger: true,
+      confirmText: 'Thu hồi quyền',
+    });
+    if (!ok) {
       return;
     }
     setActionError(null);
@@ -137,7 +144,13 @@ export const UserApprovalModal: React.FC<UserApprovalModalProps> = ({
   };
 
   const handleDelete = async (email: string) => {
-    if (!window.confirm(`Xóa hoàn toàn tài khoản ${email} khỏi hệ thống?`)) {
+    const ok = await showConfirm({
+      title: 'Xóa tài khoản',
+      message: `Xóa hoàn toàn tài khoản ${email} khỏi hệ thống?`,
+      danger: true,
+      confirmText: 'Xóa tài khoản',
+    });
+    if (!ok) {
       return;
     }
     const res = await deleteUser(email);

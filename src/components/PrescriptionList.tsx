@@ -4,6 +4,7 @@ import { formatDosageSummary } from '../utils/medicationSchedule';
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
 import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
+import { showConfirm, showToast } from '../utils/uiFeedback';
 import {
   FileText,
   Printer,
@@ -278,10 +279,17 @@ export const PrescriptionList: React.FC<PrescriptionListProps> = ({
 
                     <button
                       type="button"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        if (confirm(`Xác nhận xóa toa thuốc ${rx.prescriptionCode}?`)) {
+                        const ok = await showConfirm({
+                          title: 'Xóa toa thuốc',
+                          message: `Xác nhận xóa toa thuốc ${rx.prescriptionCode}?`,
+                          danger: true,
+                          confirmText: 'Xóa toa thuốc',
+                        });
+                        if (ok) {
                           onDeletePrescription(rx.id);
+                          showToast(`Đã xóa toa thuốc ${rx.prescriptionCode}`, 'info');
                         }
                       }}
                       className="p-2 text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-md transition-colors border border-transparent hover:border-emerald-200 dark:hover:border-rose-800"

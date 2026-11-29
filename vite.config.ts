@@ -33,7 +33,27 @@ export default defineConfig(() => {
             },
     },
     build: {
-      chunkSizeWarningLimit: 1600,
+      chunkSizeWarningLimit: 1000,
+      rollupOptions: {
+        output: {
+          manualChunks: (id) => {
+            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+              return 'vendor-react';
+            }
+            if (id.includes('node_modules/lucide-react') || id.includes('node_modules/motion')) {
+              return 'vendor-ui';
+            }
+            if (
+              id.includes('src/data/vietnamMarketDrugsCatalog') ||
+              id.includes('src/data/essentialClinicDrugs150') ||
+              id.includes('src/data/vietnam3000DrugsGenerator') ||
+              id.includes('src/data/expandedMedications')
+            ) {
+              return 'drug-catalog-data';
+            }
+          },
+        },
+      },
     },
     preview: {
       host: true,

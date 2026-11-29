@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import {
   ClinicSettings,
   Patient,
@@ -20,28 +20,69 @@ import {
 import { ensure3000ClinicDrugs } from './data/vietnam3000DrugsGenerator';
 import { Navbar } from './components/Navbar';
 import { ConsultationForm } from './components/ConsultationForm';
-import { PatientDirectory } from './components/PatientDirectory';
-import { PrescriptionList } from './components/PrescriptionList';
-import { PrintableClinicPrescription } from './components/PrintableClinicPrescription';
-import { PatientModal } from './components/PatientModal';
-import { PharmacyCatalogModal } from './components/PharmacyCatalogModal';
-import { ClinicSettingsModal } from './components/ClinicSettingsModal';
-import { ClinicalAiModal } from './components/ClinicalAiModal';
-import { GmailInboxModal } from './components/GmailInboxModal';
-import { CrawlerBotModal } from './components/CrawlerBotModal';
-import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
-import { UserGuideModal } from './components/UserGuideModal';
-import { LegalComplianceModal } from './components/LegalComplianceModal';
-import { ClinicReportsModal } from './components/ClinicReportsModal';
 import { PinLockModal } from './components/PinLockModal';
-import { AppointmentRecallModal } from './components/AppointmentRecallModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginModal } from './components/LoginModal';
 import { PendingApprovalScreen } from './components/PendingApprovalScreen';
-import { UserApprovalModal } from './components/UserApprovalModal';
-import { ChangePasswordModal } from './components/ChangePasswordModal';
-import { RemoteAccessModal, NetworkStatusData } from './components/RemoteAccessModal';
+import { GlobalFeedbackHost } from './components/GlobalFeedbackHost';
+import type { NetworkStatusData } from './components/RemoteAccessModal';
 import { ClinicUser } from './types/auth';
+import { showToast, showConfirm } from './utils/uiFeedback';
+
+// Code-splitting (Lazy load) cho các Tab phụ và 13 Modal ít dùng để tải trang lần đầu siêu tốc
+const PatientDirectory = React.lazy(() =>
+  import('./components/PatientDirectory').then((m) => ({ default: m.PatientDirectory }))
+);
+const PrescriptionList = React.lazy(() =>
+  import('./components/PrescriptionList').then((m) => ({ default: m.PrescriptionList }))
+);
+const PrintableClinicPrescription = React.lazy(() =>
+  import('./components/PrintableClinicPrescription').then((m) => ({
+    default: m.PrintableClinicPrescription,
+  }))
+);
+const PatientModal = React.lazy(() =>
+  import('./components/PatientModal').then((m) => ({ default: m.PatientModal }))
+);
+const PharmacyCatalogModal = React.lazy(() =>
+  import('./components/PharmacyCatalogModal').then((m) => ({ default: m.PharmacyCatalogModal }))
+);
+const ClinicSettingsModal = React.lazy(() =>
+  import('./components/ClinicSettingsModal').then((m) => ({ default: m.ClinicSettingsModal }))
+);
+const ClinicalAiModal = React.lazy(() =>
+  import('./components/ClinicalAiModal').then((m) => ({ default: m.ClinicalAiModal }))
+);
+const GmailInboxModal = React.lazy(() =>
+  import('./components/GmailInboxModal').then((m) => ({ default: m.GmailInboxModal }))
+);
+const CrawlerBotModal = React.lazy(() =>
+  import('./components/CrawlerBotModal').then((m) => ({ default: m.CrawlerBotModal }))
+);
+const KeyboardShortcutsModal = React.lazy(() =>
+  import('./components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal }))
+);
+const UserGuideModal = React.lazy(() =>
+  import('./components/UserGuideModal').then((m) => ({ default: m.UserGuideModal }))
+);
+const LegalComplianceModal = React.lazy(() =>
+  import('./components/LegalComplianceModal').then((m) => ({ default: m.LegalComplianceModal }))
+);
+const ClinicReportsModal = React.lazy(() =>
+  import('./components/ClinicReportsModal').then((m) => ({ default: m.ClinicReportsModal }))
+);
+const AppointmentRecallModal = React.lazy(() =>
+  import('./components/AppointmentRecallModal').then((m) => ({ default: m.AppointmentRecallModal }))
+);
+const UserApprovalModal = React.lazy(() =>
+  import('./components/UserApprovalModal').then((m) => ({ default: m.UserApprovalModal }))
+);
+const ChangePasswordModal = React.lazy(() =>
+  import('./components/ChangePasswordModal').then((m) => ({ default: m.ChangePasswordModal }))
+);
+const RemoteAccessModal = React.lazy(() =>
+  import('./components/RemoteAccessModal').then((m) => ({ default: m.RemoteAccessModal }))
+);
 import {
   getStoredToken,
   getStoredUser,
@@ -763,7 +804,7 @@ export default function App() {
         window.print();
       }, 280);
     } else {
-      alert(`Đã lưu thành công đơn thuốc ${newRx.prescriptionCode} cho bệnh nhân ${newRx.patientName}!`);
+      showToast(`Đã lưu thành công đơn thuốc ${newRx.prescriptionCode} cho bệnh nhân ${newRx.patientName}!`, 'success');
       setActiveTab('prescriptions');
     }
   };
@@ -825,7 +866,7 @@ export default function App() {
       return [...uniqueNew, ...validPrev];
     });
     setCrawlerPendingCount((prev) => Math.max(0, prev - approvedDrugs.length));
-    alert(`Đã phê duyệt và bổ sung ${approvedDrugs.length} thuốc mới vào kho phòng khám!`);
+    showToast(`Đã phê duyệt và bổ sung ${approvedDrugs.length} thuốc mới vào kho phòng khám!`, 'success');
   };
 
   const handleExportBackup = () => {
@@ -861,17 +902,23 @@ export default function App() {
           if (parsed.prescriptions[0]) setCurrentPrintPrescription(parsed.prescriptions[0]);
         }
         if (Array.isArray(parsed.pharmacyCatalog)) setPharmacyCatalog(parsed.pharmacyCatalog);
-        alert('Đã nạp và khôi phục thành công dữ liệu phòng khám từ file JSON!');
+        showToast('Đã nạp và khôi phục thành công dữ liệu phòng khám từ file JSON!', 'success');
       } catch {
-        alert('File JSON không hợp lệ. Vui lòng chọn đúng file sao lưu của phòng khám.');
+        showToast('File JSON không hợp lệ. Vui lòng chọn đúng file sao lưu của phòng khám.', 'error');
       }
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
-  const handleResetDemoData = () => {
-    if (confirm('Khôi phục dữ liệu mẫu ban đầu cho Phòng khám Bác Sĩ Trần Văn Diệu?')) {
+  const handleResetDemoData = async () => {
+    const confirmed = await showConfirm({
+      title: 'Khôi phục dữ liệu mẫu',
+      message: 'Khôi phục dữ liệu mẫu ban đầu cho Phòng khám Bác Sĩ Trần Văn Diệu?',
+      danger: true,
+      confirmText: 'Khôi phục',
+    });
+    if (confirmed) {
       setClinicInfo(DEFAULT_CLINIC_SETTINGS);
       setPatients(INITIAL_PATIENTS);
       setPrescriptions(INITIAL_PRESCRIPTIONS);
@@ -1035,40 +1082,46 @@ export default function App() {
           )}
 
           {activeTab === 'patients' && (
-            <PatientDirectory
-              patients={patients}
-              onOpenNewPatientModal={() => {
-                setPatientToEdit(null);
-                setIsPatientModalOpen(true);
-              }}
-              onEditPatient={(patient) => {
-                setPatientToEdit(patient);
-                setIsPatientModalOpen(true);
-              }}
-              onDeletePatient={handleDeletePatient}
-              onSelectPatientForExam={handleSelectPatientForExam}
-            />
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500">Đang tải danh sách bệnh nhân...</div>}>
+              <PatientDirectory
+                patients={patients}
+                onOpenNewPatientModal={() => {
+                  setPatientToEdit(null);
+                  setIsPatientModalOpen(true);
+                }}
+                onEditPatient={(patient) => {
+                  setPatientToEdit(patient);
+                  setIsPatientModalOpen(true);
+                }}
+                onDeletePatient={handleDeletePatient}
+                onSelectPatientForExam={handleSelectPatientForExam}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'prescriptions' && (
-            <PrescriptionList
-              prescriptions={prescriptions}
-              clinicInfo={clinicInfo}
-              onPrintPrescription={handlePrintPrescription}
-              onRepeatPrescription={handleRepeatPrescription}
-              onDeletePrescription={handleDeletePrescription}
-              onGoToConsultation={() => setActiveTab('consultation')}
-            />
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500">Đang tải hồ sơ toa thuốc...</div>}>
+              <PrescriptionList
+                prescriptions={prescriptions}
+                clinicInfo={clinicInfo}
+                onPrintPrescription={handlePrintPrescription}
+                onRepeatPrescription={handleRepeatPrescription}
+                onDeletePrescription={handleDeletePrescription}
+                onGoToConsultation={() => setActiveTab('consultation')}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'print' && (
-            <PrintableClinicPrescription
-              prescription={currentPrintPrescription || prescriptions[0]}
-              clinicInfo={clinicInfo}
-              allPrescriptions={prescriptions}
-              onSelectPrescription={(rx) => setCurrentPrintPrescription(rx)}
-              onClose={() => setActiveTab('prescriptions')}
-            />
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500">Đang tải mẫu in toa thuốc...</div>}>
+              <PrintableClinicPrescription
+                prescription={currentPrintPrescription || prescriptions[0]}
+                clinicInfo={clinicInfo}
+                allPrescriptions={prescriptions}
+                onSelectPrescription={(rx) => setCurrentPrintPrescription(rx)}
+                onClose={() => setActiveTab('prescriptions')}
+              />
+            </Suspense>
           )}
         </main>
       </div>
@@ -1192,157 +1245,186 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Modals */}
-      <LegalComplianceModal
-        isOpen={isLegalModalOpen}
-        onClose={() => setIsLegalModalOpen(false)}
-        clinicInfo={clinicInfo}
-      />
+      {/* Lazy-Loaded Modals */}
+      <Suspense fallback={null}>
+        {isLegalModalOpen && (
+          <LegalComplianceModal
+            isOpen={isLegalModalOpen}
+            onClose={() => setIsLegalModalOpen(false)}
+            clinicInfo={clinicInfo}
+          />
+        )}
 
-      <KeyboardShortcutsModal
-        isOpen={isShortcutsModalOpen}
-        onClose={() => setIsShortcutsModalOpen(false)}
-        onOpenUserGuide={() => setIsUserGuideModalOpen(true)}
-      />
+        {isShortcutsModalOpen && (
+          <KeyboardShortcutsModal
+            isOpen={isShortcutsModalOpen}
+            onClose={() => setIsShortcutsModalOpen(false)}
+            onOpenUserGuide={() => setIsUserGuideModalOpen(true)}
+          />
+        )}
 
-      <UserGuideModal
-        isOpen={isUserGuideModalOpen}
-        onClose={() => setIsUserGuideModalOpen(false)}
-        onOpenShortcuts={() => setIsShortcutsModalOpen(true)}
-      />
+        {isUserGuideModalOpen && (
+          <UserGuideModal
+            isOpen={isUserGuideModalOpen}
+            onClose={() => setIsUserGuideModalOpen(false)}
+            onOpenShortcuts={() => setIsShortcutsModalOpen(true)}
+          />
+        )}
 
-      <PatientModal
-        isOpen={isPatientModalOpen}
-        onClose={() => setIsPatientModalOpen(false)}
-        onSave={handleSavePatient}
-        patientToEdit={patientToEdit}
-        existingCount={patients.length}
-      />
+        {isPatientModalOpen && (
+          <PatientModal
+            isOpen={isPatientModalOpen}
+            onClose={() => setIsPatientModalOpen(false)}
+            onSave={handleSavePatient}
+            patientToEdit={patientToEdit}
+            existingCount={patients.length}
+          />
+        )}
 
-      <PharmacyCatalogModal
-        isOpen={isPharmacyModalOpen}
-        onClose={() => setIsPharmacyModalOpen(false)}
-        catalog={pharmacyCatalog}
-        onAddCatalogItem={handleAddCatalogItem}
-        onBatchUpdateCatalog={(items) => {
-          setPharmacyCatalog(items);
-          pushStateToLanServer({ pharmacyCatalog: items });
-        }}
-        onOpenCrawlerBot={() => setIsCrawlerBotOpen(true)}
-      />
-
-      <CrawlerBotModal
-        isOpen={isCrawlerBotOpen}
-        onClose={() => setIsCrawlerBotOpen(false)}
-        clinicCatalog={pharmacyCatalog}
-        onAddApprovedDrugs={(newDrugs) => {
-          handleAddApprovedDrugs(newDrugs);
-          const updated = [...pharmacyCatalog, ...newDrugs];
-          pushStateToLanServer({ pharmacyCatalog: updated });
-        }}
-      />
-
-      <ClinicSettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-        clinicInfo={clinicInfo}
-        onSave={(newSettings) => setClinicInfo(newSettings)}
-      />
-
-      <ClinicalAiModal
-        isOpen={isAiAssistantOpen}
-        onClose={() => setIsAiAssistantOpen(false)}
-        patient={activePatientForExam}
-        allPatients={patients}
-        allPrescriptions={prescriptions}
-        catalog={pharmacyCatalog}
-        diagnosis={
-          liveDraftRef.current.diagnosis ||
-          activePatientForExam?.chronicConditions?.[0] ||
-          'Tăng huyết áp nguyên phát'
-        }
-        symptoms={liveDraftRef.current.symptoms || 'Khám bệnh định kỳ và theo dõi điều trị'}
-        medications={liveDraftRef.current.medications}
-        vitals={liveDraftRef.current.vitals}
-      />
-
-      <GmailInboxModal
-        isOpen={isGmailModalOpen}
-        onClose={() => setIsGmailModalOpen(false)}
-        userEmail={googleUser.email}
-      />
-
-      {/* Kế hoạch 3: Dashboard Báo Cáo Doanh Thu, Bệnh Nhân & Kho Dược */}
-      {isReportsModalOpen && (
-        <ErrorBoundary
-          fallbackTitle="Không thể tải giao diện Báo Cáo"
-          onReset={() => {
-            setIsReportsModalOpen(false);
-            navigateTo('consultation');
-          }}
-        >
-          <ClinicReportsModal
-            isOpen={isReportsModalOpen}
-            onClose={() => {
-              setIsReportsModalOpen(false);
-              navigateTo(activeTab);
-            }}
-            prescriptions={prescriptions}
-            patients={patients}
+        {isPharmacyModalOpen && (
+          <PharmacyCatalogModal
+            isOpen={isPharmacyModalOpen}
+            onClose={() => setIsPharmacyModalOpen(false)}
             catalog={pharmacyCatalog}
-            clinicInfo={clinicInfo}
+            onAddCatalogItem={handleAddCatalogItem}
+            onBatchUpdateCatalog={(items) => {
+              setPharmacyCatalog(items);
+              pushStateToLanServer({ pharmacyCatalog: items });
+            }}
+            onOpenCrawlerBot={() => setIsCrawlerBotOpen(true)}
           />
-        </ErrorBoundary>
-      )}
+        )}
 
-      {/* Phân hệ 4: Quản Lý Lịch Hẹn & Nhắc Tái Khám Tự Động */}
-      {isAppointmentsModalOpen && (
-        <ErrorBoundary
-          fallbackTitle="Không thể tải giao diện Lịch Hẹn"
-          onReset={() => {
-            setIsAppointmentsModalOpen(false);
-            navigateTo('consultation');
-          }}
-        >
-          <AppointmentRecallModal
-            isOpen={isAppointmentsModalOpen}
-            onClose={() => {
+        {isCrawlerBotOpen && (
+          <CrawlerBotModal
+            isOpen={isCrawlerBotOpen}
+            onClose={() => setIsCrawlerBotOpen(false)}
+            clinicCatalog={pharmacyCatalog}
+            onAddApprovedDrugs={(newDrugs) => {
+              handleAddApprovedDrugs(newDrugs);
+              const updated = [...pharmacyCatalog, ...newDrugs];
+              pushStateToLanServer({ pharmacyCatalog: updated });
+            }}
+          />
+        )}
+
+        {isSettingsModalOpen && (
+          <ClinicSettingsModal
+            isOpen={isSettingsModalOpen}
+            onClose={() => setIsSettingsModalOpen(false)}
+            clinicInfo={clinicInfo}
+            onSave={(newSettings) => setClinicInfo(newSettings)}
+          />
+        )}
+
+        {isAiAssistantOpen && (
+          <ClinicalAiModal
+            isOpen={isAiAssistantOpen}
+            onClose={() => setIsAiAssistantOpen(false)}
+            patient={activePatientForExam}
+            allPatients={patients}
+            allPrescriptions={prescriptions}
+            catalog={pharmacyCatalog}
+            diagnosis={
+              liveDraftRef.current.diagnosis ||
+              activePatientForExam?.chronicConditions?.[0] ||
+              'Tăng huyết áp nguyên phát'
+            }
+            symptoms={liveDraftRef.current.symptoms || 'Khám bệnh định kỳ và theo dõi điều trị'}
+            medications={liveDraftRef.current.medications}
+            vitals={liveDraftRef.current.vitals}
+          />
+        )}
+
+        {isGmailModalOpen && (
+          <GmailInboxModal
+            isOpen={isGmailModalOpen}
+            onClose={() => setIsGmailModalOpen(false)}
+            userEmail={googleUser.email}
+          />
+        )}
+
+        {/* Kế hoạch 3: Dashboard Báo Cáo Doanh Thu, Bệnh Nhân & Kho Dược */}
+        {isReportsModalOpen && (
+          <ErrorBoundary
+            fallbackTitle="Không thể tải giao diện Báo Cáo"
+            onReset={() => {
+              setIsReportsModalOpen(false);
+              navigateTo('consultation');
+            }}
+          >
+            <ClinicReportsModal
+              isOpen={isReportsModalOpen}
+              onClose={() => {
+                setIsReportsModalOpen(false);
+                navigateTo(activeTab);
+              }}
+              prescriptions={prescriptions}
+              patients={patients}
+              catalog={pharmacyCatalog}
+              clinicInfo={clinicInfo}
+            />
+          </ErrorBoundary>
+        )}
+
+        {/* Phân hệ 4: Quản Lý Lịch Hẹn & Nhắc Tái Khám Tự Động */}
+        {isAppointmentsModalOpen && (
+          <ErrorBoundary
+            fallbackTitle="Không thể tải giao diện Lịch Hẹn"
+            onReset={() => {
               setIsAppointmentsModalOpen(false);
-              navigateTo(activeTab);
+              navigateTo('consultation');
             }}
-            prescriptions={prescriptions}
-            patients={patients}
-            clinicInfo={clinicInfo}
-            onStartConsultationForPatient={(patientId) => {
-              setSelectedPatientForExamId(patientId);
-              setActiveTab('consultation');
-              navigateTo('consultation', { patientId });
-            }}
+          >
+            <AppointmentRecallModal
+              isOpen={isAppointmentsModalOpen}
+              onClose={() => {
+                setIsAppointmentsModalOpen(false);
+                navigateTo(activeTab);
+              }}
+              prescriptions={prescriptions}
+              patients={patients}
+              clinicInfo={clinicInfo}
+              onStartConsultationForPatient={(patientId) => {
+                setSelectedPatientForExamId(patientId);
+                setActiveTab('consultation');
+                navigateTo('consultation', { patientId });
+              }}
+            />
+          </ErrorBoundary>
+        )}
+
+        {/* Phê Duyệt & Quản Lý Thành Viên Gia Đình (SUPER_ADMIN) */}
+        {isUserApprovalModalOpen && (
+          <UserApprovalModal
+            isOpen={isUserApprovalModalOpen}
+            onClose={() => setIsUserApprovalModalOpen(false)}
+            onUsersUpdated={refreshPendingUsers}
+            onOpenChangePassword={() => setIsChangePasswordModalOpen(true)}
           />
-        </ErrorBoundary>
-      )}
+        )}
 
-      {/* Phê Duyệt & Quản Lý Thành Viên Gia Đình (SUPER_ADMIN) */}
-      <UserApprovalModal
-        isOpen={isUserApprovalModalOpen}
-        onClose={() => setIsUserApprovalModalOpen(false)}
-        onUsersUpdated={refreshPendingUsers}
-        onOpenChangePassword={() => setIsChangePasswordModalOpen(true)}
-      />
+        {/* Đổi Mật Khẩu Quản Trị Viên Master Admin */}
+        {isChangePasswordModalOpen && (
+          <ChangePasswordModal
+            isOpen={isChangePasswordModalOpen}
+            onClose={() => setIsChangePasswordModalOpen(false)}
+          />
+        )}
 
-      {/* Đổi Mật Khẩu Quản Trị Viên Master Admin */}
-      <ChangePasswordModal
-        isOpen={isChangePasswordModalOpen}
-        onClose={() => setIsChangePasswordModalOpen(false)}
-      />
+        {/* Kết Nối Từ Xa (Cloudflare Tunnel) & Mạng LAN Nội Bộ */}
+        {isRemoteAccessModalOpen && (
+          <RemoteAccessModal
+            isOpen={isRemoteAccessModalOpen}
+            onClose={() => setIsRemoteAccessModalOpen(false)}
+            networkStatus={networkStatus}
+            onRefreshStatus={refreshNetworkStatus}
+          />
+        )}
+      </Suspense>
 
-      {/* Kết Nối Từ Xa (Cloudflare Tunnel) & Mạng LAN Nội Bộ */}
-      <RemoteAccessModal
-        isOpen={isRemoteAccessModalOpen}
-        onClose={() => setIsRemoteAccessModalOpen(false)}
-        networkStatus={networkStatus}
-        onRefreshStatus={refreshNetworkStatus}
-      />
+      {/* Global Toast & Confirm/Prompt Host */}
+      <GlobalFeedbackHost />
 
       {/* Kế hoạch 2: Màn Hình Khóa PIN Bảo Mật Cục Bộ (iOS/LAN) */}
       <PinLockModal

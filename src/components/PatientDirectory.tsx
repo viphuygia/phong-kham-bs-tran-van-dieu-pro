@@ -3,6 +3,7 @@ import { Patient } from '../types/medical';
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
 import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
+import { showConfirm, showToast } from '../utils/uiFeedback';
 import {
   Users,
   Search,
@@ -206,9 +207,16 @@ export const PatientDirectory: React.FC<PatientDirectoryProps> = ({
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={() => {
-                          if (confirm(`Xác nhận xóa hồ sơ bệnh nhân ${patient.fullName}?`)) {
+                        onClick={async () => {
+                          const ok = await showConfirm({
+                            title: 'Xóa hồ sơ bệnh nhân',
+                            message: `Xác nhận xóa hồ sơ bệnh nhân ${patient.fullName}?`,
+                            danger: true,
+                            confirmText: 'Xóa hồ sơ',
+                          });
+                          if (ok) {
                             onDeletePatient(patient.id);
+                            showToast(`Đã xóa hồ sơ bệnh nhân ${patient.fullName}`, 'info');
                           }
                         }}
                         className="p-1.5 text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-md transition-colors border border-transparent hover:border-emerald-200 dark:hover:border-rose-800"
