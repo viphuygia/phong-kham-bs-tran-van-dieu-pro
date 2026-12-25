@@ -27,6 +27,7 @@ import {
   Zap,
   ArrowUpDown,
 } from 'lucide-react';
+import { exportSheetsToExcelXls, exportObjectToJson } from '../utils/exportEngine';
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
 import { matchesVietnameseSearch, getGoogleSearchUrl } from '../utils/vietnameseSearch';
@@ -915,10 +916,34 @@ export const PharmacyCatalogModal: React.FC<PharmacyCatalogModalProps> = ({
                     onClick={handleExportCsv}
                     type="button"
                     className="min-h-[40px] px-3.5 py-2 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                    title="Xuất danh mục thuốc ra file Excel/CSV"
+                    title="Xuất danh mục thuốc ra file CSV"
                   >
                     <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span>Xuất CSV</span>
+                    <span>CSV</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const headers = ['ID', 'Tên biệt dược', 'Hoạt chất', 'Hàm lượng', 'Đơn vị', 'Nhóm chuyên khoa', 'Giá tham khảo', 'Tồn kho'];
+                      const rows = filtered.map((d) => [d.id, d.name, d.activeIngredient || '', d.strength || '', d.unit || '', d.category || '', Number((d as any).price || 0), Number((d as any).stock ?? 0)]);
+                      exportSheetsToExcelXls(`KhoThuoc_${new Date().toISOString().slice(0, 10)}.xls`, [{ name: 'KhoThuoc', headers, rows }]);
+                    }}
+                    type="button"
+                    className="min-h-[40px] px-3 py-2 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Xuất danh mục thuốc đang lọc ra Excel (.xls)"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel</span>
+                  </button>
+
+                  <button
+                    onClick={() => exportObjectToJson(`KhoThuoc_${new Date().toISOString().slice(0, 10)}.json`, filtered)}
+                    type="button"
+                    className="min-h-[40px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Xuất danh mục thuốc đang lọc ra JSON"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>JSON</span>
                   </button>
 
                   <button

@@ -209,6 +209,20 @@ export class DatabaseService {
           revoked INTEGER DEFAULT 0
         );
 
+        CREATE TABLE IF NOT EXISTS mcp_api_keys (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          key_prefix TEXT NOT NULL,
+          key_hash TEXT NOT NULL UNIQUE,
+          scope TEXT NOT NULL DEFAULT 'read_only',
+          mask_pii INTEGER NOT NULL DEFAULT 1,
+          lan_only INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          last_used_at TEXT,
+          request_count INTEGER NOT NULL DEFAULT 0,
+          revoked INTEGER NOT NULL DEFAULT 0
+        );
+
         CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp DESC);
         CREATE INDEX IF NOT EXISTS idx_pharmacy_category ON pharmacy_catalog(category);
         CREATE INDEX IF NOT EXISTS idx_active_sessions_email ON active_sessions(email);
@@ -1258,6 +1272,123 @@ export class DatabaseService {
       .prepare(`UPDATE active_sessions SET revoked = 1 WHERE LOWER(email) = ? AND jti != ? AND revoked = 0`)
       .run(rawEmail.toLowerCase().trim(), keepJti);
     return info.changes;
+  }
+
+  // ================= QUẢN LÝ KHÓA API CHO MCP SERVER (SHA-256 HASHED) =================
+
+  public createMcpApiKey(params: {
+    name: string;
+    scope?: 'read_only' | 'read_write';
+    maskPii?: boolean;
+    lanOnly?: boolean;
+  }): {
+    id: string;
+    name: string;
+    keyPrefix: string;
+    rawKey: string;
+    scope: 'read_only' | 'read_write';
+    maskPii: boolean;
+    lanOnly: boolean;
+    createdAt: string;
+  } {
+    if (!this.sqliteDb || !this.isSqliteReady) {
+      throw new Error('SQLite database chưa sẵn sàng để tạo MCP API Key.');
+    }
+    const id = `mcpk_${crypto.randomBytes(6).toString('hex')}`;
+    const rawKey = `pk_mcp_${crypto.randomBytes(24).toString('hex')}`;
+    const keyHash = crypto.createHash('sha256').update(rawKey, 'utf-8').digest('hex');
+    const keyPrefix = `${rawKey.slice(0, 14)}...`;
+    const scope: 'read_only' | 'read_write' = params.scope === 'read_write' ? 'read_write' : 'read_only';
+    const maskPii = params.maskPii !== false;
+    const lanOnly = Boolean(params.lanOnly);
+    const createdAt = new Date().toISOString();
+    const name = String(params.name || 'MCP AI Client').trim().slice(0, 80);
+
+    this.sqliteDb
+      .prepare(
+        `INSERT INTO mcp_api_keys (id, name, key_prefix, key_hash, scope, mask_pii, lan_only, created_at, request_count, revoked)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`
+      )
+      .run(id, name, keyPrefix, keyHash, scope, maskPii ? 1 : 0, lanOnly ? 1 : 0, createdAt);
+
+    return { id, name, keyPrefix, rawKey, scope, maskPii, lanOnly, createdAt };
+  }
+
+  public listMcpApiKeys(): Array<{
+    id: string;
+    name: string;
+    keyPrefix: string;
+    scope: 'read_only' | 'read_write';
+    maskPii: boolean;
+    lanOnly: boolean;
+    createdAt: string;
+    lastUsedAt: string | null;
+    requestCount: number;
+    revoked: boolean;
+  }> {
+    if (!this.sqliteDb || !this.isSqliteReady) return [];
+    const rows = this.sqliteDb
+      .prepare(
+        `SELECT id, name, key_prefix, scope, mask_pii, lan_only, created_at, last_used_at, request_count, revoked
+         FROM mcp_api_keys
+         ORDER BY created_at DESC`
+      )
+      .all() as any[];
+
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      keyPrefix: r.key_prefix,
+      scope: r.scope === 'read_write' ? 'read_write' : 'read_only',
+      maskPii: Boolean(r.mask_pii),
+      lanOnly: Boolean(r.lan_only),
+      createdAt: r.created_at,
+      lastUsedAt: r.last_used_at || null,
+      requestCount: Number(r.request_count) || 0,
+      revoked: Boolean(r.revoked),
+    }));
+  }
+
+  public verifyMcpApiKey(rawKey: string): {
+    id: string;
+    name: string;
+    scope: 'read_only' | 'read_write';
+    maskPii: boolean;
+    lanOnly: boolean;
+  } | null {
+    if (!this.sqliteDb || !this.isSqliteReady) return null;
+    const trimmed = String(rawKey || '').trim();
+    if (!trimmed.startsWith('pk_mcp_')) return null;
+    const keyHash = crypto.createHash('sha256').update(trimmed, 'utf-8').digest('hex');
+
+    const row = this.sqliteDb
+      .prepare(
+        `SELECT id, name, scope, mask_pii, lan_only
+         FROM mcp_api_keys
+         WHERE key_hash = ? AND revoked = 0
+         LIMIT 1`
+      )
+      .get(keyHash) as any;
+
+    if (!row) return null;
+
+    this.sqliteDb
+      .prepare(`UPDATE mcp_api_keys SET last_used_at = ?, request_count = request_count + 1 WHERE id = ?`)
+      .run(new Date().toISOString(), row.id);
+
+    return {
+      id: row.id,
+      name: row.name,
+      scope: row.scope === 'read_write' ? 'read_write' : 'read_only',
+      maskPii: Boolean(row.mask_pii),
+      lanOnly: Boolean(row.lan_only),
+    };
+  }
+
+  public revokeMcpApiKey(id: string): boolean {
+    if (!this.sqliteDb || !this.isSqliteReady) return false;
+    const info = this.sqliteDb.prepare(`UPDATE mcp_api_keys SET revoked = 1 WHERE id = ?`).run(id);
+    return info.changes > 0;
   }
 
   public getStorageStatus(): { mode: 'CLOUD' | 'LOCAL'; provider: string } {

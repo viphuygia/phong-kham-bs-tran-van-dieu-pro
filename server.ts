@@ -41,7 +41,7 @@ async function startLocalServer() {
       })
     );
     app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api/')) return next();
+      if (req.path.startsWith('/api/') || req.path === '/mcp' || req.path.startsWith('/mcp/')) return next();
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(distIndex);
     });
@@ -77,6 +77,7 @@ async function startLocalServer() {
     console.log(`   • Điện thoại/iPad (LAN):  ${lanUrls[0] || `http://${primaryIp}:${PORT}`}`);
     console.log(`   • Cơ sở dữ liệu SQLite:   server_data/clinic.sqlite (WAL 0.1ms)`);
     console.log(`   • Kho dược phẩm nội bộ:   ${sqliteDiag.drugsCount.toLocaleString('vi-VN')} biệt dược`);
+    console.log(`   • MCP AI Server (HTTP):   http://localhost:${PORT}/mcp`);
     console.log(`========================================================================\n`);
 
     if (autoStartTunnel) {

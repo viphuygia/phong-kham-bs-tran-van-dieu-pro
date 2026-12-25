@@ -39,9 +39,11 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/api ./api
 COPY --from=builder /app/src/data ./src/data
+COPY --from=builder /app/src/services ./src/services
 COPY --from=builder /app/src/utils ./src/utils
 COPY --from=builder /app/src/types ./src/types
 COPY --from=builder /app/server.ts ./server.ts
+COPY --from=builder /app/mcp-stdio.ts ./mcp-stdio.ts
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
 RUN mkdir -p /app/server_data && chown -R node:node /app

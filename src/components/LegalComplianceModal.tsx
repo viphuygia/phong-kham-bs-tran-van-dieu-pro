@@ -15,7 +15,9 @@ import {
   History,
   RefreshCw,
   Search,
+  Download,
 } from 'lucide-react';
+import { exportRowsToCsv, exportObjectToJson } from '../utils/exportEngine';
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
 import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
@@ -336,6 +338,28 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
                       className="w-full pl-7 pr-3 py-1 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-600"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const headers = ['Thời gian', 'Hành động', 'Trạng thái', 'IP', 'User-Agent', 'Chi tiết'];
+                      const rows = filteredAuditLogs.map((l) => [l.timestamp, l.action, l.status, l.ip, l.userAgent || '', JSON.stringify(l.details || {})]);
+                      exportRowsToCsv(`AuditLogs_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1 border border-slate-300 dark:border-slate-700 cursor-pointer"
+                    title="Xuất Nhật ký an ninh ra CSV"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportObjectToJson(`AuditLogs_${new Date().toISOString().slice(0, 10)}.json`, filteredAuditLogs)}
+                    className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    title="Xuất Nhật ký an ninh ra JSON"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>JSON</span>
+                  </button>
                   <button
                     type="button"
                     onClick={fetchAuditLogs}

@@ -8,6 +8,7 @@
     "start": "tsx server.ts --prod",
     "local:start": "npm run build && tsx server.ts --prod",
     "local:tunnel": "tsx server.ts --tunnel",
+    "mcp:stdio": "tsx mcp-stdio.ts",
     "docker:up": "docker compose up -d --build",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f",

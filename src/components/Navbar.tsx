@@ -31,6 +31,8 @@ import {
   KeyRound,
   Camera,
   Search,
+  Download,
+  Plug,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -55,6 +57,8 @@ interface NavbarProps {
   onOpenUserGuide?: () => void;
   onOpenLanConnect?: () => void;
   onOpenCameraIot?: () => void;
+  onOpenExportHub?: () => void;
+  onOpenMcpServer?: () => void;
   onOpenCommandPalette?: () => void;
   isTunnelActive?: boolean;
   totalPatientsCount: number;
@@ -100,6 +104,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenUserGuide,
   onOpenLanConnect,
   onOpenCameraIot,
+  onOpenExportHub,
+  onOpenMcpServer,
   onOpenCommandPalette,
   isTunnelActive = false,
   totalPatientsCount,
@@ -253,6 +259,32 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="hidden xl:inline">Camera &amp; IoT</span>
+              </button>
+            )}
+
+            {/* Data Export Hub Button */}
+            {onOpenExportHub && (
+              <button
+                type="button"
+                onClick={onOpenExportHub}
+                className="hidden sm:flex h-8.5 px-2.5 rounded-md font-bold text-xs items-center gap-1.5 transition-all border cursor-pointer bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/70 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/80"
+                title="Trung tâm Xuất Dữ Liệu (CSV / Excel / JSON / AES-256-GCM / SQLite)"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden 2xl:inline">Xuất Dữ Liệu</span>
+              </button>
+            )}
+
+            {/* MCP AI Server Button (SUPER_ADMIN) */}
+            {currentUser?.role === 'SUPER_ADMIN' && onOpenMcpServer && (
+              <button
+                type="button"
+                onClick={onOpenMcpServer}
+                className="hidden sm:flex h-8.5 px-2.5 rounded-md font-bold text-xs items-center gap-1.5 transition-all border cursor-pointer bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/80"
+                title="MCP AI Server & Hướng dẫn kết nối ChatGPT, Gemini, Claude Desktop, Cursor"
+              >
+                <Plug className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden xl:inline">MCP AI</span>
               </button>
             )}
 

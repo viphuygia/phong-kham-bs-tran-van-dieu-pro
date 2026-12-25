@@ -20,6 +20,19 @@ import {
   verifyTotpCode,
 } from './totpService.js';
 import { encryptSecret, decryptSecret } from './cryptoVault.js';
+import {
+  buildDatasetExport,
+  collectClinicExportPayload,
+  decryptExportBundle,
+  encryptExportBundle,
+  type ExportDatasetType,
+  type ExportFormat,
+} from './exportService.js';
+import {
+  handleMcpJsonRpc,
+  MCP_PROTOCOL_VERSION,
+  MCP_TOOLS,
+} from './mcpService.js';
 import { executeGeminiWithFallback, GEMINI_MODEL_CHAIN } from './geminiService.js';
 
 dotenv.config();
@@ -35,6 +48,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   res.setHeader(
     'Content-Security-Policy',
@@ -1675,6 +1689,368 @@ apiRouter.post('/iot/scenes/:id/run', authMiddleware, async (req, res) => {
     return res.json(result);
   } catch (err: unknown) {
     return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+// Helper kiểm tra IP mạng LAN nội bộ (phục vụ khóa bảo mật lanOnly cho MCP API Key)
+function isPrivateLanIp(rawIp: string): boolean {
+  const ip = String(rawIp || '').trim().replace(/^::ffff:/, '');
+  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.')) return true;
+  const m172 = ip.match(/^172\.(\d{1,3})\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+// ================= TRUNG TÂM XUẤT DỮ LIỆU TOÀN DIỆN (CSV / EXCEL / JSON / MÃ HÓA / SQLITE) =================
+const VALID_EXPORT_TYPES: ExportDatasetType[] = [
+  'patients',
+  'prescriptions',
+  'pharmacy',
+  'revenue',
+  'audit_logs',
+  'iot_camera',
+  'all',
+];
+
+apiRouter.get('/export/dataset/:type', authMiddleware, async (req, res) => {
+  const type = String(req.params.type || '') as ExportDatasetType;
+  const rawFormat = String(req.query.format || 'csv').toLowerCase();
+  const format: ExportFormat = rawFormat === 'xls' || rawFormat === 'json' ? rawFormat : 'csv';
+  if (!VALID_EXPORT_TYPES.includes(type)) {
+    return res.status(400).json({ success: false, error: `Loại dữ liệu không hợp lệ: ${type}` });
+  }
+  try {
+    const result = await buildDatasetExport(type, format);
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'DATA_EXPORTED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { type, format, filename: result.filename },
+    });
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(result.content);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Lỗi xuất dữ liệu.' });
+  }
+});
+
+apiRouter.get('/export/all', authMiddleware, async (req, res) => {
+  const rawFormat = String(req.query.format || 'json').toLowerCase();
+  const format: ExportFormat = rawFormat === 'xls' || rawFormat === 'csv' ? rawFormat : 'json';
+  try {
+    const result = await buildDatasetExport('all', format);
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'DATA_EXPORTED_ALL',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { format, filename: result.filename },
+    });
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(result.content);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Lỗi xuất toàn bộ dữ liệu.' });
+  }
+});
+
+apiRouter.post('/export/encrypted', authMiddleware, async (req, res) => {
+  try {
+    const passphrase = String(req.body?.passphrase || '');
+    if (passphrase.length < 8) {
+      return res.status(400).json({
+        success: false,
+        error: 'Mật khẩu mã hóa phải có ít nhất 8 ký tự.',
+      });
+    }
+    const payload = await collectClinicExportPayload();
+    const bundle = encryptExportBundle(payload, passphrase);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const filename = `PhongKham_BS_Dieu_Encrypted_${stamp}.clinic.enc.json`;
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'DATA_EXPORTED_ENCRYPTED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { filename, kdf: bundle.kdf, cipher: bundle.cipher },
+    });
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(JSON.stringify(bundle, null, 2));
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || 'Không thể mã hóa bản sao lưu.' });
+  }
+});
+
+apiRouter.post('/export/decrypt-preview', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  try {
+    const bundle = req.body?.bundle;
+    const passphrase = String(req.body?.passphrase || '');
+    const decoded = decryptExportBundle(bundle, passphrase) as any;
+    return res.json({
+      success: true,
+      summary: {
+        exportedAt: decoded?.exportedAt || null,
+        system: decoded?.system || null,
+        patientsCount: Array.isArray(decoded?.patients) ? decoded.patients.length : 0,
+        prescriptionsCount: Array.isArray(decoded?.prescriptions) ? decoded.prescriptions.length : 0,
+        pharmacyCount: Array.isArray(decoded?.pharmacyCatalog) ? decoded.pharmacyCatalog.length : 0,
+        auditLogsCount: Array.isArray(decoded?.auditLogs) ? decoded.auditLogs.length : 0,
+      },
+    });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || 'Không thể giải mã.' });
+  }
+});
+
+apiRouter.get('/export/sqlite', authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  try {
+    const entry = await dbService.createHotBackup('export');
+    const filePath = dbService.getBackupFilePath(entry.filename);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy file snapshot SQLite.' });
+    }
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'SQLITE_SNAPSHOT_EXPORTED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { filename: entry.filename, sizeBytes: entry.sizeBytes },
+    });
+    res.setHeader('Content-Type', 'application/x-sqlite3');
+    res.setHeader('Content-Disposition', `attachment; filename="${entry.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(filePath);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Lỗi tạo snapshot SQLite.' });
+  }
+});
+
+// ================= MCP SERVER (MODEL CONTEXT PROTOCOL) CHO CHATGPT / GEMINI / CLAUDE / CURSOR =================
+function setMcpCorsHeaders(res: express.Response): void {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, x-mcp-api-key, Mcp-Session-Id, MCP-Protocol-Version'
+  );
+  res.setHeader('Cache-Control', 'no-store');
+}
+
+function extractMcpApiKey(req: express.Request): string {
+  const auth = String(req.headers.authorization || '');
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    return auth.slice(7).trim();
+  }
+  const headerKey = req.headers['x-mcp-api-key'];
+  if (typeof headerKey === 'string') return headerKey.trim();
+  return '';
+}
+
+apiRouter.options('/mcp', (_req, res) => {
+  setMcpCorsHeaders(res);
+  return res.status(204).end();
+});
+
+apiRouter.get('/mcp', (req, res) => {
+  setMcpCorsHeaders(res);
+  const rawKey = extractMcpApiKey(req);
+  const verified = rawKey ? dbService.verifyMcpApiKey(rawKey) : null;
+  const accept = String(req.headers.accept || '');
+
+  if (verified && accept.includes('text/event-stream')) {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Connection', 'keep-alive');
+    res.write(`event: endpoint\ndata: /mcp\n\n`);
+    const heartbeat = setInterval(() => {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    }, 20000);
+    req.on('close', () => clearInterval(heartbeat));
+    return;
+  }
+
+  return res.json({
+    name: 'phong-kham-bs-tran-van-dieu-mcp',
+    version: '2.5.0',
+    protocolVersion: MCP_PROTOCOL_VERSION,
+    transport: 'streamable-http',
+    auth: 'Bearer <MCP_API_KEY>',
+    toolsCount: MCP_TOOLS.length,
+    status: 'READY',
+  });
+});
+
+apiRouter.post('/mcp', async (req, res) => {
+  setMcpCorsHeaders(res);
+  const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+  const rawKey = extractMcpApiKey(req);
+  const verified = rawKey ? dbService.verifyMcpApiKey(rawKey) : null;
+
+  if (!verified) {
+    await dbService.recordAuditLog({
+      action: 'MCP_AUTH_FAILED',
+      ip: clientIp,
+      status: 'BLOCKED',
+      userAgent: req.headers['user-agent'],
+      details: { hasKey: Boolean(rawKey) },
+    });
+    return res.status(401).json({
+      jsonrpc: '2.0',
+      id: req.body?.id ?? null,
+      error: {
+        code: -32001,
+        message: 'Unauthorized: Vui lòng cung cấp MCP API Key hợp lệ qua header Authorization: Bearer <pk_mcp_...>',
+      },
+    });
+  }
+
+  if (verified.lanOnly && !isPrivateLanIp(clientIp)) {
+    await dbService.recordAuditLog({
+      action: 'MCP_LAN_ONLY_BLOCKED',
+      ip: clientIp,
+      status: 'BLOCKED',
+      userAgent: req.headers['user-agent'],
+      details: { keyName: verified.name },
+    });
+    return res.status(403).json({
+      jsonrpc: '2.0',
+      id: req.body?.id ?? null,
+      error: {
+        code: -32003,
+        message: 'Forbidden: Khóa MCP này chỉ cho phép kết nối từ mạng LAN nội bộ.',
+      },
+    });
+  }
+
+  const ctx = {
+    keyId: verified.id,
+    keyName: verified.name,
+    scope: verified.scope,
+    maskPii: verified.maskPii,
+  };
+
+  if (Array.isArray(req.body)) {
+    const responses = [];
+    for (const msg of req.body) {
+      if (msg?.method === 'tools/call') {
+        await dbService.recordAuditLog({
+          action: 'MCP_TOOL_CALLED',
+          ip: clientIp,
+          status: 'SUCCESS',
+          userAgent: req.headers['user-agent'],
+          details: { keyName: verified.name, tool: msg?.params?.name, scope: verified.scope },
+        });
+      }
+      const r = await handleMcpJsonRpc(msg, ctx);
+      if (r) responses.push(r);
+    }
+    if (responses.length === 0) return res.status(202).end();
+    return res.json(responses);
+  }
+
+  if (req.body?.method === 'tools/call') {
+    await dbService.recordAuditLog({
+      action: 'MCP_TOOL_CALLED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { keyName: verified.name, tool: req.body?.params?.name, scope: verified.scope },
+    });
+  }
+
+  const rpcResponse = await handleMcpJsonRpc(req.body, ctx);
+  if (!rpcResponse) return res.status(202).end();
+  return res.json(rpcResponse);
+});
+
+apiRouter.delete('/mcp', (_req, res) => {
+  setMcpCorsHeaders(res);
+  return res.status(204).end();
+});
+
+apiRouter.get('/mcp/keys', authMiddleware, adminOnlyMiddleware, (_req, res) => {
+  try {
+    return res.json({ success: true, keys: dbService.listMcpApiKeys() });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message });
+  }
+});
+
+apiRouter.post('/mcp/keys', authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  try {
+    const { name, scope, maskPii, lanOnly } = req.body || {};
+    const created = dbService.createMcpApiKey({
+      name: String(name || 'MCP AI Client'),
+      scope: scope === 'read_write' ? 'read_write' : 'read_only',
+      maskPii: maskPii !== false,
+      lanOnly: Boolean(lanOnly),
+    });
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'MCP_KEY_CREATED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { id: created.id, name: created.name, scope: created.scope, maskPii: created.maskPii, lanOnly: created.lanOnly },
+    });
+    return res.json({ success: true, key: created });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || 'Không thể tạo khóa MCP.' });
+  }
+});
+
+apiRouter.delete('/mcp/keys/:id', authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  const ok = dbService.revokeMcpApiKey(req.params.id);
+  const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+  await dbService.recordAuditLog({
+    action: 'MCP_KEY_REVOKED',
+    ip: clientIp,
+    status: ok ? 'SUCCESS' : 'FAILURE',
+    userAgent: req.headers['user-agent'],
+    details: { id: req.params.id },
+  });
+  return res.status(ok ? 200 : 404).json({ success: ok });
+});
+
+apiRouter.post('/mcp/test', authMiddleware, adminOnlyMiddleware, async (_req, res) => {
+  const start = Date.now();
+  try {
+    const testCtx = {
+      keyId: 'internal-selftest',
+      keyName: 'Internal Self-Test',
+      scope: 'read_only' as const,
+      maskPii: true,
+    };
+    const initRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'initialize' }, testCtx);
+    const listRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, testCtx);
+    const callRes = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'clinic_get_overview', arguments: {} } },
+      testCtx
+    );
+    const overviewText = (callRes?.result as any)?.content?.[0]?.text || '{}';
+    const tools = (listRes?.result as any)?.tools || [];
+    return res.json({
+      success: true,
+      latencyMs: Date.now() - start,
+      protocolVersion: (initRes?.result as any)?.protocolVersion || MCP_PROTOCOL_VERSION,
+      toolsCount: tools.length,
+      overview: JSON.parse(overviewText),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Self-test MCP thất bại.' });
   }
 });
 

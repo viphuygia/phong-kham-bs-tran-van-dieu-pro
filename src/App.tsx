@@ -89,6 +89,12 @@ const CameraIotHubModal = React.lazy(() =>
 const CommandPaletteModal = React.lazy(() =>
   import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
 );
+const DataExportHubModal = React.lazy(() =>
+  import('./components/DataExportHubModal').then((m) => ({ default: m.DataExportHubModal }))
+);
+const McpServerModal = React.lazy(() =>
+  import('./components/McpServerModal').then((m) => ({ default: m.McpServerModal }))
+);
 import {
   getStoredToken,
   getStoredUser,
@@ -366,6 +372,8 @@ export default function App() {
   const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
   const [isRemoteAccessModalOpen, setIsRemoteAccessModalOpen] = useState(false);
   const [isCameraIotModalOpen, setIsCameraIotModalOpen] = useState(false);
+  const [isExportHubOpen, setIsExportHubOpen] = useState(false);
+  const [isMcpServerOpen, setIsMcpServerOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [networkStatus, setNetworkStatus] = useState<NetworkStatusData | null>(null);
   const [isReportsModalOpen, setIsReportsModalOpen] = useState(() => initialRouteRef.current.tab === 'reports');
@@ -1046,6 +1054,8 @@ export default function App() {
           onOpenUserGuide={() => setIsUserGuideModalOpen(true)}
           onOpenLanConnect={() => setIsRemoteAccessModalOpen(true)}
           onOpenCameraIot={() => setIsCameraIotModalOpen(true)}
+          onOpenExportHub={() => setIsExportHubOpen(true)}
+          onOpenMcpServer={() => setIsMcpServerOpen(true)}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           isTunnelActive={networkStatus?.tunnel?.status === 'ACTIVE'}
           totalPatientsCount={patients.length}
@@ -1112,7 +1122,29 @@ export default function App() {
                 onDeletePatient={handleDeletePatient}
                 onSelectPatientForExam={handleSelectPatientForExam}
               />
-            </Suspense>
+              {/* Trung Tâm Xuất Dữ Liệu Toàn Diện */}
+        {isExportHubOpen && (
+          <DataExportHubModal
+            isOpen={isExportHubOpen}
+            onClose={() => setIsExportHubOpen(false)}
+            isAdmin={authUser?.role === 'SUPER_ADMIN'}
+            counts={{
+              patients: patients.length,
+              prescriptions: prescriptions.length,
+              drugs: pharmacyCatalog.length,
+            }}
+          />
+        )}
+
+        {/* Trung Tâm MCP AI Server & Hướng Dẫn Kết Nối */}
+        {isMcpServerOpen && (
+          <McpServerModal
+            isOpen={isMcpServerOpen}
+            onClose={() => setIsMcpServerOpen(false)}
+            networkStatus={networkStatus}
+          />
+        )}
+      </Suspense>
           )}
 
           {activeTab === 'prescriptions' && (
@@ -1125,7 +1157,29 @@ export default function App() {
                 onDeletePrescription={handleDeletePrescription}
                 onGoToConsultation={() => setActiveTab('consultation')}
               />
-            </Suspense>
+              {/* Trung Tâm Xuất Dữ Liệu Toàn Diện */}
+        {isExportHubOpen && (
+          <DataExportHubModal
+            isOpen={isExportHubOpen}
+            onClose={() => setIsExportHubOpen(false)}
+            isAdmin={authUser?.role === 'SUPER_ADMIN'}
+            counts={{
+              patients: patients.length,
+              prescriptions: prescriptions.length,
+              drugs: pharmacyCatalog.length,
+            }}
+          />
+        )}
+
+        {/* Trung Tâm MCP AI Server & Hướng Dẫn Kết Nối */}
+        {isMcpServerOpen && (
+          <McpServerModal
+            isOpen={isMcpServerOpen}
+            onClose={() => setIsMcpServerOpen(false)}
+            networkStatus={networkStatus}
+          />
+        )}
+      </Suspense>
           )}
 
           {activeTab === 'print' && (
@@ -1137,7 +1191,29 @@ export default function App() {
                 onSelectPrescription={(rx) => setCurrentPrintPrescription(rx)}
                 onClose={() => setActiveTab('prescriptions')}
               />
-            </Suspense>
+              {/* Trung Tâm Xuất Dữ Liệu Toàn Diện */}
+        {isExportHubOpen && (
+          <DataExportHubModal
+            isOpen={isExportHubOpen}
+            onClose={() => setIsExportHubOpen(false)}
+            isAdmin={authUser?.role === 'SUPER_ADMIN'}
+            counts={{
+              patients: patients.length,
+              prescriptions: prescriptions.length,
+              drugs: pharmacyCatalog.length,
+            }}
+          />
+        )}
+
+        {/* Trung Tâm MCP AI Server & Hướng Dẫn Kết Nối */}
+        {isMcpServerOpen && (
+          <McpServerModal
+            isOpen={isMcpServerOpen}
+            onClose={() => setIsMcpServerOpen(false)}
+            networkStatus={networkStatus}
+          />
+        )}
+      </Suspense>
           )}
         </main>
       </div>
@@ -1251,9 +1327,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={handleExportBackup}
+              onClick={() => setIsExportHubOpen(true)}
               className="text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 p-1 cursor-pointer transition-colors"
-              title="Sao lưu dữ liệu JSON"
+              title="Trung tâm Xuất dữ liệu (CSV / Excel / JSON / AES-256-GCM / SQLite)"
             >
               <Download className="w-3.5 h-3.5" />
             </button>
@@ -1457,6 +1533,8 @@ export default function App() {
             onSelectPatient={handleSelectPatientForExam}
             onOpenCameraIot={() => setIsCameraIotModalOpen(true)}
             onOpenRemoteAccess={() => setIsRemoteAccessModalOpen(true)}
+            onOpenExportHub={() => setIsExportHubOpen(true)}
+            onOpenMcpServer={authUser?.role === 'SUPER_ADMIN' ? () => setIsMcpServerOpen(true) : undefined}
             onOpenReports={() => {
               setIsReportsModalOpen(true);
               navigateTo('reports');
@@ -1468,6 +1546,28 @@ export default function App() {
             onNavigateTab={setActiveTab}
             onThemeChange={setThemeMode}
             onLayoutChange={setLayoutMode}
+          />
+        )}
+        {/* Trung Tâm Xuất Dữ Liệu Toàn Diện */}
+        {isExportHubOpen && (
+          <DataExportHubModal
+            isOpen={isExportHubOpen}
+            onClose={() => setIsExportHubOpen(false)}
+            isAdmin={authUser?.role === 'SUPER_ADMIN'}
+            counts={{
+              patients: patients.length,
+              prescriptions: prescriptions.length,
+              drugs: pharmacyCatalog.length,
+            }}
+          />
+        )}
+
+        {/* Trung Tâm MCP AI Server & Hướng Dẫn Kết Nối */}
+        {isMcpServerOpen && (
+          <McpServerModal
+            isOpen={isMcpServerOpen}
+            onClose={() => setIsMcpServerOpen(false)}
+            networkStatus={networkStatus}
           />
         )}
       </Suspense>

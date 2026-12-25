@@ -755,6 +755,30 @@ export const CameraIotHubModal: React.FC<CameraIotHubModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={async () => {
+                try {
+                  const res = await fetch('/api/export/dataset/iot_camera?format=json', { headers: getAuthHeaders() });
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  const blob = await res.blob();
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `Camera_IoT_Safe_${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  showToast('Đã xuất cấu hình Camera & IoT (đã ẩn toàn bộ mật khẩu/secret)!', 'success');
+                } catch (err: any) {
+                  showToast(err?.message || 'Lỗi xuất cấu hình.', 'error');
+                }
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+              title="Xuất cấu hình Camera & IoT an toàn (đã khử mật khẩu/token)"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Xuất JSON</span>
+            </button>
+            <button
+              type="button"
               onClick={refreshAll}
               className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
               title="Làm mới trạng thái"

@@ -14,6 +14,8 @@ import {
   CornerDownLeft,
   Sparkles,
   FileText,
+  Download,
+  Plug,
 } from 'lucide-react';
 import type { Patient, MedicationCatalogItem } from '../types/medical';
 import type { ClinicThemeMode, ClinicLayoutMode } from '../types/theme';
@@ -27,6 +29,8 @@ interface CommandPaletteModalProps {
   onSelectPatient: (patientId: string) => void;
   onOpenCameraIot: () => void;
   onOpenRemoteAccess: () => void;
+  onOpenExportHub?: () => void;
+  onOpenMcpServer?: () => void;
   onOpenReports: () => void;
   onOpenLegal: () => void;
   onOpenPharmacy: () => void;
@@ -54,6 +58,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onSelectPatient,
   onOpenCameraIot,
   onOpenRemoteAccess,
+  onOpenExportHub,
+  onOpenMcpServer,
   onOpenReports,
   onOpenLegal,
   onOpenPharmacy,
@@ -101,6 +107,30 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         icon: Wifi,
         run: onOpenRemoteAccess,
       },
+      ...(onOpenExportHub
+        ? [
+            {
+              id: 'act-export-hub',
+              group: 'Hành động nhanh' as const,
+              title: 'Trung Tâm Xuất Dữ Liệu (CSV / Excel / JSON / Mã Hóa)',
+              subtitle: 'Xuất 7 phân hệ, sao lưu AES-256-GCM & snapshot SQLite',
+              icon: Download,
+              run: onOpenExportHub,
+            },
+          ]
+        : []),
+      ...(onOpenMcpServer
+        ? [
+            {
+              id: 'act-mcp-server',
+              group: 'Hành động nhanh' as const,
+              title: 'MCP AI Server & Hướng Dẫn Kết Nối (ChatGPT / Gemini / Claude)',
+              subtitle: 'Quản lý API Keys SHA-256, 10 tools & cấu hình copy-paste',
+              icon: Plug,
+              run: onOpenMcpServer,
+            },
+          ]
+        : []),
       {
         id: 'act-pharmacy',
         group: 'Hành động nhanh',

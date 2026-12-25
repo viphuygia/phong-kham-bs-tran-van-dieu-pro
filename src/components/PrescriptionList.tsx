@@ -5,6 +5,7 @@ import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
 import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
 import { showConfirm, showToast } from '../utils/uiFeedback';
+import { exportRowsToCsv, exportSheetsToExcelXls, exportObjectToJson } from '../utils/exportEngine';
 import {
   FileText,
   Printer,
@@ -18,6 +19,7 @@ import {
   RotateCcw,
   FlaskConical,
   Filter,
+  Download,
 } from 'lucide-react';
 import { PrescriptionReviewModal } from './PrescriptionReviewModal';
 
@@ -97,13 +99,52 @@ export const PrescriptionList: React.FC<PrescriptionListProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={onGoToConsultation}
-          className="min-h-[44px] px-5 py-2.5 bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white font-bold rounded-md shadow-xs flex items-center justify-center gap-2 text-xs transition-all border border-emerald-700/60 shrink-0 active:scale-98"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Kê Toa Khám Bệnh Mới</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const headers = ['Mã Toa', 'Ngày khám', 'Tên BN', 'Chẩn đoán', 'ICD-10', 'Thuốc đã kê', 'Số ngày', 'Tổng tiền (VNĐ)'];
+              const rows = filtered.map((rx) => [rx.prescriptionCode || rx.id, rx.examinationDate || rx.createdAt || '', rx.patientName, rx.diagnosis, rx.icd10Code || '', (rx.medications || []).map((m) => `${m.name} (${m.quantity || m.totalQuantity || ''} ${m.unit || ''})`).join('; '), Number((rx as any).durationDays || 0), Number((rx as any).totalAmount || (rx as any).totalFee || 0)]);
+              exportRowsToCsv(`ToaThuoc_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+              showToast(`Đã xuất CSV (${filtered.length} toa thuốc)`, 'success');
+            }}
+            className="min-h-[44px] px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-md text-xs flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const headers = ['Mã Toa', 'Ngày khám', 'Tên BN', 'Chẩn đoán', 'ICD-10', 'Thuốc đã kê', 'Số ngày', 'Tổng tiền (VNĐ)'];
+              const rows = filtered.map((rx) => [rx.prescriptionCode || rx.id, rx.examinationDate || rx.createdAt || '', rx.patientName, rx.diagnosis, rx.icd10Code || '', (rx.medications || []).map((m) => `${m.name} (${m.quantity || m.totalQuantity || ''} ${m.unit || ''})`).join('; '), Number((rx as any).durationDays || 0), Number((rx as any).totalAmount || (rx as any).totalFee || 0)]);
+              exportSheetsToExcelXls(`ToaThuoc_${new Date().toISOString().slice(0, 10)}.xls`, [{ name: 'ToaThuoc', headers, rows }]);
+              showToast(`Đã xuất Excel (${filtered.length} toa thuốc)`, 'success');
+            }}
+            className="min-h-[44px] px-3 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300 font-bold rounded-md text-xs flex items-center gap-1.5 border border-emerald-200 dark:border-emerald-800 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              exportObjectToJson(`ToaThuoc_${new Date().toISOString().slice(0, 10)}.json`, filtered);
+              showToast(`Đã xuất JSON (${filtered.length} toa thuốc)`, 'success');
+            }}
+            className="min-h-[44px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-md text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>JSON</span>
+          </button>
+          <button
+            onClick={onGoToConsultation}
+            className="min-h-[44px] px-5 py-2.5 bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white font-bold rounded-md shadow-xs flex items-center justify-center gap-2 text-xs transition-all border border-emerald-700/60 shrink-0 active:scale-98"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Kê Toa Khám Bệnh Mới</span>
+          </button>
+        </div>
       </div>
 
       {/* Search Bar */}

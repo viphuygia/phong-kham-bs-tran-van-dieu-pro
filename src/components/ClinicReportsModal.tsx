@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Prescription, Patient, MedicationCatalogItem, ClinicSettings } from '../types/medical';
 import { showToast } from '../utils/uiFeedback';
+import { downloadServerDataset } from '../utils/exportEngine';
 import {
   BarChart3,
   TrendingUp,
@@ -439,14 +440,32 @@ export const ClinicReportsModal: React.FC<ClinicReportsModalProps> = ({
                     <Sparkles className="w-4 h-4 text-emerald-600" />
                     <span>Phân Bố Bệnh Lý Lâm Sàng Thường Gặp ({filteredPrescriptions.length} ca khám)</span>
                   </h3>
-                  <button
-                    type="button"
-                    onClick={exportPrescriptionsCsv}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 border border-emerald-300 dark:border-emerald-800 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Xuất Excel Danh Sách Khám</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={exportPrescriptionsCsv}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 border border-emerald-300 dark:border-emerald-800 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadServerDataset('revenue', 'xls').then((f) => showToast(`Đã xuất ${f}`, 'success')).catch((e) => showToast(String(e), 'error'))}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Excel (.xls)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadServerDataset('revenue', 'json').then((f) => showToast(`Đã xuất ${f}`, 'success')).catch((e) => showToast(String(e), 'error'))}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>JSON</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2.5 pt-1">
