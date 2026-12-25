@@ -22,6 +22,8 @@ server_data/.jwt_secret
 server_data/audit_logs.jsonl
 server_data/crawler_store.json
 server_data/backups/
+server_data/camera_recordings/
+server_data/hls_live/
 server_data/*.sqlite-shm
 server_data/*.sqlite-wal
 *.log

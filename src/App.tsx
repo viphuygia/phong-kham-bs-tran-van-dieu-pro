@@ -83,6 +83,9 @@ const ChangePasswordModal = React.lazy(() =>
 const RemoteAccessModal = React.lazy(() =>
   import('./components/RemoteAccessModal').then((m) => ({ default: m.RemoteAccessModal }))
 );
+const CameraIotHubModal = React.lazy(() =>
+  import('./components/CameraIotHubModal').then((m) => ({ default: m.CameraIotHubModal }))
+);
 import {
   getStoredToken,
   getStoredUser,
@@ -353,6 +356,7 @@ export default function App() {
   const [isUserGuideModalOpen, setIsUserGuideModalOpen] = useState(false);
   const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
   const [isRemoteAccessModalOpen, setIsRemoteAccessModalOpen] = useState(false);
+  const [isCameraIotModalOpen, setIsCameraIotModalOpen] = useState(false);
   const [networkStatus, setNetworkStatus] = useState<NetworkStatusData | null>(null);
   const [isReportsModalOpen, setIsReportsModalOpen] = useState(() => initialRouteRef.current.tab === 'reports');
   const [isAppointmentsModalOpen, setIsAppointmentsModalOpen] = useState(
@@ -1031,6 +1035,7 @@ export default function App() {
           onOpenShortcuts={() => setIsShortcutsModalOpen(true)}
           onOpenUserGuide={() => setIsUserGuideModalOpen(true)}
           onOpenLanConnect={() => setIsRemoteAccessModalOpen(true)}
+          onOpenCameraIot={() => setIsCameraIotModalOpen(true)}
           isTunnelActive={networkStatus?.tunnel?.status === 'ACTIVE'}
           totalPatientsCount={patients.length}
           totalPrescriptionsCount={prescriptions.length}
@@ -1419,6 +1424,15 @@ export default function App() {
             onClose={() => setIsRemoteAccessModalOpen(false)}
             networkStatus={networkStatus}
             onRefreshStatus={refreshNetworkStatus}
+          />
+        )}
+
+        {/* Trung Tâm Camera An Ninh (NVR) & IoT Thông Minh (Tuya / Home Assistant / Webhook) */}
+        {isCameraIotModalOpen && (
+          <CameraIotHubModal
+            isOpen={isCameraIotModalOpen}
+            onClose={() => setIsCameraIotModalOpen(false)}
+            isAdmin={authUser?.role === 'SUPER_ADMIN'}
           />
         )}
       </Suspense>

@@ -1,9 +1,12 @@
 import express from 'express';
+import fs from 'fs';
 import compression from 'compression';
 import dotenv from 'dotenv';
 import { crawlerService } from './crawlerService.js';
 import { dbService } from './databaseService.js';
 import { tunnelService } from './tunnelService.js';
+import { cameraService } from './cameraService.js';
+import { iotService } from './iotService.js';
 import { signToken, verifyToken, verifyMasterAdmin, hashPasswordWithSalt } from './authService.js';
 import { executeGeminiWithFallback, GEMINI_MODEL_CHAIN } from './geminiService.js';
 
@@ -137,7 +140,8 @@ apiRouter.use((req, res, next) => {
 // ================= ZERO-TRUST CLINICAL AUTHENTICATION MIDDLEWARE =================
 export const authMiddleware: express.RequestHandler = async (req, res, next) => {
   const authHeader = req.headers['authorization'] || (req.headers['x-clinic-auth-token'] as string);
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : (authHeader || queryToken);
 
   if (!token) {
     return res.status(401).json({
@@ -1195,6 +1199,263 @@ apiRouter.get('/system/backups/download/:filename', authMiddleware, adminOnlyMid
       return res.status(404).json({ success: false, error: 'Không tìm thấy bản sao lưu hợp lệ.' });
     }
     return res.download(filePath, req.params.filename);
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+// ================= CAMERA AN NINH ĐA CHUẨN & NVR LƯU TRỮ XEM LẠI =================
+apiRouter.get('/cameras/overview', authMiddleware, (_req, res) => {
+  try {
+    return res.json({ success: true, ...cameraService.getOverview() });
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.post('/cameras', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  try {
+    const cam = cameraService.addCamera(req.body || {});
+    return res.json({ success: true, camera: { ...cam, password: cam.password ? '••••••••' : '' } });
+  } catch (err: unknown) {
+    return res.status(400).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.put('/cameras/storage/settings', authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  try {
+    const updated = cameraService.updateStorageSettings(req.body || {});
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'CAMERA_STORAGE_UPDATED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { storagePath: updated.storagePath, retentionDays: updated.retentionDays, segmentSeconds: updated.segmentSeconds },
+    });
+    return res.json({ success: true, storageSettings: updated });
+  } catch (err: unknown) {
+    return res.status(400).json({ success: false, error: `Không thể chỉ định thư mục lưu trữ: ${(err as Error).message}` });
+  }
+});
+
+apiRouter.put('/cameras/:id', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  try {
+    const updated = cameraService.updateCamera(req.params.id, req.body || {});
+    if (!updated) return res.status(404).json({ success: false, error: 'Không tìm thấy camera.' });
+    return res.json({ success: true, camera: { ...updated, password: updated.password ? '••••••••' : '' } });
+  } catch (err: unknown) {
+    return res.status(400).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.delete('/cameras/:id', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  try {
+    const ok = cameraService.deleteCamera(req.params.id);
+    if (!ok) return res.status(404).json({ success: false, error: 'Không tìm thấy camera.' });
+    return res.json({ success: true });
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.post('/cameras/:id/stream/start', authMiddleware, (req, res) => {
+  const result = cameraService.startStream(req.params.id);
+  return res.status(result.success ? 200 : 400).json({ ...result, status: cameraService.getRuntimeStatus(req.params.id) });
+});
+
+apiRouter.post('/cameras/:id/stream/stop', authMiddleware, (req, res) => {
+  cameraService.stopStream(req.params.id);
+  return res.json({ success: true, status: cameraService.getRuntimeStatus(req.params.id) });
+});
+
+apiRouter.get('/cameras/:id/hls/:file', authMiddleware, (req, res) => {
+  const filePath = cameraService.getHlsFilePath(req.params.id, req.params.file);
+  if (!filePath) return res.status(404).end();
+  if (req.params.file.endsWith('.m3u8')) {
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+    res.setHeader('Cache-Control', 'no-cache');
+  } else {
+    res.setHeader('Content-Type', 'video/mp2t');
+  }
+  return res.sendFile(filePath);
+});
+
+apiRouter.get('/cameras/:id/proxy', authMiddleware, async (req, res) => {
+  try {
+    const cam = cameraService.getCameraById(req.params.id);
+    if (!cam) return res.status(404).json({ success: false, error: 'Không tìm thấy camera.' });
+    const url = cameraService.buildAuthenticatedUrl(cam);
+    const upstream = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!upstream.ok) return res.status(502).json({ success: false, error: `Camera trả về HTTP ${upstream.status}` });
+    const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'no-store');
+    if (contentType.includes('multipart/x-mixed-replace') && upstream.body) {
+      const reader = upstream.body.getReader();
+      req.on('close', () => {
+        reader.cancel().catch(() => {});
+      });
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      return res.end();
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buf);
+  } catch (err: unknown) {
+    return res.status(502).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.post('/cameras/:id/record/start', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  const result = cameraService.startRecording(req.params.id);
+  return res.status(result.success ? 200 : 400).json({ ...result, status: cameraService.getRuntimeStatus(req.params.id) });
+});
+
+apiRouter.post('/cameras/:id/record/stop', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  cameraService.stopRecording(req.params.id);
+  return res.json({ success: true, status: cameraService.getRuntimeStatus(req.params.id) });
+});
+
+apiRouter.post(
+  '/cameras/:id/recordings/upload',
+  authMiddleware,
+  express.raw({ type: ['video/webm', 'video/mp4', 'application/octet-stream'], limit: '100mb' }),
+  (req, res) => {
+    try {
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        return res.status(400).json({ success: false, error: 'Dữ liệu video trống.' });
+      }
+      const contentType = String(req.headers['content-type'] || '');
+      const ext: 'webm' | 'mp4' = contentType.includes('mp4') ? 'mp4' : 'webm';
+      const saved = cameraService.saveUploadedRecording(req.params.id, body, ext);
+      return res.json({ success: true, recording: saved });
+    } catch (err: unknown) {
+      return res.status(400).json({ success: false, error: (err as Error).message });
+    }
+  }
+);
+
+apiRouter.get('/cameras/recordings/all', authMiddleware, (req, res) => {
+  const camId = typeof req.query.cameraId === 'string' && req.query.cameraId !== 'all' ? req.query.cameraId : undefined;
+  return res.json({ success: true, recordings: cameraService.listRecordings(camId) });
+});
+
+apiRouter.get('/cameras/:id/recordings/play', authMiddleware, (req, res) => {
+  const relId = typeof req.query.file === 'string' ? req.query.file : '';
+  const filePath = cameraService.resolveRecordingFilePath(req.params.id, relId);
+  if (!filePath) return res.status(404).json({ success: false, error: 'Không tìm thấy bản ghi video.' });
+
+  const stat = fs.statSync(filePath);
+  const fileSize = stat.size;
+  const contentType = filePath.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
+
+  if (req.query.download === '1') {
+    return res.download(filePath);
+  }
+
+  const range = req.headers.range;
+  if (range) {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    const chunkSize = end - start + 1;
+    const stream = fs.createReadStream(filePath, { start, end });
+    res.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': chunkSize,
+      'Content-Type': contentType,
+    });
+    return stream.pipe(res);
+  }
+
+  res.writeHead(200, {
+    'Content-Length': fileSize,
+    'Content-Type': contentType,
+    'Accept-Ranges': 'bytes',
+  });
+  return fs.createReadStream(filePath).pipe(res);
+});
+
+apiRouter.delete('/cameras/:id/recordings', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  const relId = typeof req.query.file === 'string' ? req.query.file : '';
+  const ok = cameraService.deleteRecording(req.params.id, relId);
+  return res.status(ok ? 200 : 404).json({ success: ok });
+});
+
+// ================= TRUNG TÂM IOT THÔNG MINH (TUYA / HOME ASSISTANT / WEBHOOK) =================
+apiRouter.get('/iot/overview', authMiddleware, (_req, res) => {
+  try {
+    return res.json({ success: true, ...iotService.getOverview() });
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.put('/iot/credentials', authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  try {
+    iotService.updateCredentials(req.body || {});
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'IOT_CREDENTIALS_UPDATED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: { updatedTuya: Boolean(req.body?.tuya), updatedHA: Boolean(req.body?.homeAssistant) },
+    });
+    return res.json({ success: true, ...iotService.getOverview() });
+  } catch (err: unknown) {
+    return res.status(400).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.post('/iot/devices', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  try {
+    const device = iotService.addDevice(req.body || {});
+    return res.json({ success: true, device });
+  } catch (err: unknown) {
+    return res.status(400).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.put('/iot/devices/:id', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  const updated = iotService.updateDevice(req.params.id, req.body || {});
+  if (!updated) return res.status(404).json({ success: false, error: 'Không tìm thấy thiết bị.' });
+  return res.json({ success: true, device: updated });
+});
+
+apiRouter.delete('/iot/devices/:id', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  const ok = iotService.deleteDevice(req.params.id);
+  return res.status(ok ? 200 : 404).json({ success: ok });
+});
+
+apiRouter.post('/iot/devices/:id/toggle', authMiddleware, async (req, res) => {
+  try {
+    const desired = typeof req.body?.state === 'boolean' ? req.body.state : undefined;
+    const result = await iotService.toggleDevice(req.params.id, desired);
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    await dbService.recordAuditLog({
+      action: 'IOT_DEVICE_TOGGLED',
+      ip: clientIp,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      userAgent: req.headers['user-agent'],
+      details: { deviceId: req.params.id, isOn: result.device?.isOn, error: result.error },
+    });
+    return res.status(result.success ? 200 : 400).json(result);
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.post('/iot/scenes/:id/run', authMiddleware, async (req, res) => {
+  try {
+    const result = await iotService.executeScene(req.params.id);
+    return res.json(result);
   } catch (err: unknown) {
     return res.status(500).json({ success: false, error: (err as Error).message });
   }

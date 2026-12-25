@@ -1,6 +1,7 @@
 import { app } from './api/app.js';
 import { tunnelService } from './api/tunnelService.js';
 import { dbService } from './api/databaseService.js';
+import { cameraService } from './api/cameraService.js';
 import { createServer as createViteServer } from 'vite';
 import express from 'express';
 import path from 'path';
@@ -96,6 +97,7 @@ async function startLocalServer() {
     isShuttingDown = true;
     console.log(`\n[Server] Nhận tín hiệu ${signal}, đang đóng kết nối an toàn...`);
     tunnelService.stopTunnel();
+    cameraService.stopAllProcesses();
     server.close(() => {
       dbService.closeGracefully();
       process.exit(0);

@@ -192,6 +192,12 @@ export class DatabaseService {
           details TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS kv_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp DESC);
         CREATE INDEX IF NOT EXISTS idx_pharmacy_category ON pharmacy_catalog(category);
       `);
@@ -1046,6 +1052,44 @@ export class DatabaseService {
       console.log('✓ [SQLite Local Engine] Đã checkpoint WAL và đóng kết nối an toàn.');
     } catch (err) {
       console.warn('[DatabaseService] Lỗi đóng SQLite:', err);
+    }
+  }
+
+  /**
+   * Đọc cấu hình tổng quát (Camera, Lưu trữ, IoT Tuya/HA...) từ bảng kv_settings trong SQLite
+   */
+  public getSetting<T>(key: string, fallback: T): T {
+    if (this.sqliteDb && this.isSqliteReady) {
+      try {
+        const row = this.sqliteDb
+          .prepare(`SELECT value FROM kv_settings WHERE key = ? LIMIT 1`)
+          .get(key) as { value?: string } | undefined;
+        if (row?.value) {
+          return JSON.parse(row.value) as T;
+        }
+      } catch (err) {
+        console.warn(`[DatabaseService] Lỗi đọc setting '${key}':`, err);
+      }
+    }
+    return fallback;
+  }
+
+  /**
+   * Lưu cấu hình tổng quát vào bảng kv_settings trong SQLite
+   */
+  public setSetting<T>(key: string, value: T): void {
+    if (this.sqliteDb && this.isSqliteReady) {
+      try {
+        this.sqliteDb
+          .prepare(
+            `INSERT INTO kv_settings (key, value, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+          )
+          .run(key, JSON.stringify(value), new Date().toISOString());
+      } catch (err) {
+        console.error(`[DatabaseService] Lỗi lưu setting '${key}':`, err);
+      }
     }
   }
 

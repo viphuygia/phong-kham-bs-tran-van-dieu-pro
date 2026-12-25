@@ -29,6 +29,7 @@ import {
   Shield,
   Mail,
   KeyRound,
+  Camera,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -52,6 +53,7 @@ interface NavbarProps {
   onOpenShortcuts?: () => void;
   onOpenUserGuide?: () => void;
   onOpenLanConnect?: () => void;
+  onOpenCameraIot?: () => void;
   isTunnelActive?: boolean;
   totalPatientsCount: number;
   totalPrescriptionsCount: number;
@@ -95,6 +97,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenShortcuts,
   onOpenUserGuide,
   onOpenLanConnect,
+  onOpenCameraIot,
   isTunnelActive = false,
   totalPatientsCount,
   totalPrescriptionsCount,
@@ -217,6 +220,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ) : (
                   <Moon className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                 )}
+              </button>
+            )}
+
+            {/* Camera & IoT Hub Button */}
+            {onOpenCameraIot && (
+              <button
+                type="button"
+                onClick={onOpenCameraIot}
+                className="flex h-8.5 px-2.5 rounded-md font-bold text-xs items-center gap-1.5 transition-all border cursor-pointer bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900/70 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800/80"
+                title="Trung tâm Camera An Ninh (RTSP/HLS/MJPEG/Webcam + Lưu trữ xem lại) & Công tắc IoT Tuya"
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden xl:inline">Camera &amp; IoT</span>
               </button>
             )}
 
