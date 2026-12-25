@@ -75,6 +75,9 @@ import { DrugDetailPopover } from './DrugDetailPopover';
 import { PatientTrendChartModal } from './PatientTrendChartModal';
 import { BankQrModal } from './BankQrModal';
 import { runComprehensiveLocalSafetyCheck, ClinicalRuleAlert } from '../utils/clinicalRules';
+import { analyzeVitalSigns } from '../utils/vitalSignsAnalysis';
+
+const DRAFT_STORAGE_KEY = 'mediba_consultation_draft_v2';
 
 interface ConsultationFormProps {
   patients: Patient[];
@@ -172,6 +175,83 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
   const [catalogFilter, setCatalogFilter] = useState('all');
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [draftPrescription, setDraftPrescription] = useState<Prescription | null>(null);
+  const [restoredDraftAt, setRestoredDraftAt] = useState<string | null>(null);
+  const hasAttemptedDraftRestoreRef = useRef(false);
+
+  // Tự động khôi phục nháp khám bệnh sau khi tải lại trang / mất điện
+  useEffect(() => {
+    if (hasAttemptedDraftRestoreRef.current) return;
+    hasAttemptedDraftRestoreRef.current = true;
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      const hasContent =
+        (draft.symptoms && String(draft.symptoms).trim()) ||
+        (draft.diagnosis && String(draft.diagnosis).trim()) ||
+        (Array.isArray(draft.medications) && draft.medications.length > 0);
+      if (!hasContent) return;
+
+      if (draft.patientId && patients.some((p) => p.id === draft.patientId)) {
+        setPatientId(draft.patientId);
+      }
+      if (draft.symptoms) setSymptoms(draft.symptoms);
+      if (draft.diagnosis) setDiagnosis(draft.diagnosis);
+      if (draft.icd10Code) setIcd10Code(draft.icd10Code);
+      if (draft.bpSystolic) setBpSystolic(draft.bpSystolic);
+      if (draft.bpDiastolic) setBpDiastolic(draft.bpDiastolic);
+      if (draft.heartRate) setHeartRate(draft.heartRate);
+      if (draft.temperature) setTemperature(draft.temperature);
+      if (draft.weightKg) setWeightKg(draft.weightKg);
+      if (Array.isArray(draft.medications)) setMedications(draft.medications);
+      if (draft.doctorAdvice) setDoctorAdvice(draft.doctorAdvice);
+      if (draft.savedAt) setRestoredDraftAt(draft.savedAt);
+    } catch {}
+  }, [patients]);
+
+  // Auto-save nháp khám bệnh (debounce 500ms)
+  useEffect(() => {
+    const hasContent =
+      symptoms.trim().length > 0 || diagnosis.trim().length > 0 || medications.length > 0;
+    const timer = setTimeout(() => {
+      try {
+        if (!hasContent) {
+          localStorage.removeItem(DRAFT_STORAGE_KEY);
+          return;
+        }
+        localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({
+            patientId,
+            symptoms,
+            diagnosis,
+            icd10Code,
+            bpSystolic,
+            bpDiastolic,
+            heartRate,
+            temperature,
+            weightKg,
+            medications,
+            doctorAdvice,
+            savedAt: new Date().toISOString(),
+          })
+        );
+      } catch {}
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [patientId, symptoms, diagnosis, icd10Code, bpSystolic, bpDiastolic, heartRate, temperature, weightKg, medications, doctorAdvice]);
+
+  const handleClearDraft = () => {
+    setSymptoms('');
+    setDiagnosis('');
+    setIcd10Code('');
+    setMedications([]);
+    setRestoredDraftAt(null);
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {}
+    setToastMessage('Đã xóa nháp đơn thuốc và làm mới biểu mẫu.');
+  };
 
   // Keyboard Navigation Refs & State
   const patientSearchInputRef = useRef<HTMLInputElement>(null);
@@ -235,6 +315,16 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
 
   // Comprehensive Clinical Safety Check (Offline 0ms, Zero-latency)
   const [showSafetyAlertDetails, setShowSafetyAlertDetails] = useState(false);
+  const vitalAnalysis = useMemo(
+    () =>
+      analyzeVitalSigns({
+        bpSystolic,
+        bpDiastolic,
+        heartRate,
+        temperature,
+      }),
+    [bpSystolic, bpDiastolic, heartRate, temperature]
+  );
   const safetyAlerts = React.useMemo(() => {
     return runComprehensiveLocalSafetyCheck({
       medications: medications.map((m) => ({ name: m.name, activeIngredient: m.activeIngredient })),
@@ -699,6 +789,10 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
     }
 
     const newPrescription = buildPrescriptionObject('rx');
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {}
+    setRestoredDraftAt(null);
     onSavePrescription(newPrescription, shouldPrint);
   };
 
@@ -1322,6 +1416,47 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
                   <span className="text-[10px] text-slate-500 dark:text-slate-400">kg</span>
                 </div>
               </div>
+            </div>
+
+            {/* Instant Vital Signs Analysis Bar (MAP & Clinical Flags) */}
+            <div
+              className={`px-3 py-2 rounded-md border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                vitalAnalysis.overallStatus === 'critical'
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                  : vitalAnalysis.overallStatus === 'warning'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                  : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 font-semibold">
+                <span className="font-mono font-bold">
+                  HA: {vitalAnalysis.bpCategory}
+                  {vitalAnalysis.map !== null ? ` • MAP: ${vitalAnalysis.map} mmHg` : ''}
+                </span>
+                {vitalAnalysis.alerts.map((al) => (
+                  <span
+                    key={al.id}
+                    title={al.message}
+                    className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                      al.severity === 'critical'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-amber-500 text-slate-950'
+                    }`}
+                  >
+                    {al.label}
+                  </span>
+                ))}
+              </div>
+              {restoredDraftAt && (
+                <button
+                  type="button"
+                  onClick={handleClearDraft}
+                  className="text-[10px] font-bold underline hover:opacity-80 cursor-pointer shrink-0"
+                  title="Đã tự động khôi phục nháp đơn thuốc đang viết dở"
+                >
+                  Đã khôi phục nháp ({new Date(restoredDraftAt).toLocaleTimeString('vi-VN')}) • Xóa nháp
+                </button>
+              )}
             </div>
 
             {/* Symptoms & Examination Date */}

@@ -1150,6 +1150,56 @@ apiRouter.post('/system/tunnel/stop', authMiddleware, adminOnlyMiddleware, async
   }
 });
 
+// ================= SAO LƯU NÓNG SQLITE (HOT BACKUP - CHỈ DÀNH CHO SUPER_ADMIN) =================
+apiRouter.get('/system/backups', authMiddleware, adminOnlyMiddleware, (_req, res) => {
+  try {
+    const backups = dbService.listBackups();
+    return res.json({ success: true, count: backups.length, backups });
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.post('/system/backups/create', authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  try {
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    const authUser = (req as any).user;
+
+    const backup = await dbService.createHotBackup('manual');
+    await dbService.recordAuditLog({
+      action: 'SQLITE_BACKUP_CREATED',
+      ip: clientIp,
+      status: 'SUCCESS',
+      userAgent: req.headers['user-agent'],
+      details: {
+        admin: authUser?.email,
+        filename: backup.filename,
+        sizeBytes: backup.sizeBytes,
+      },
+    });
+
+    return res.json({
+      success: true,
+      backup,
+      backups: dbService.listBackups(),
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
+apiRouter.get('/system/backups/download/:filename', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  try {
+    const filePath = dbService.getBackupFilePath(req.params.filename);
+    if (!filePath) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy bản sao lưu hợp lệ.' });
+    }
+    return res.download(filePath, req.params.filename);
+  } catch (err: unknown) {
+    return res.status(500).json({ success: false, error: (err as Error).message });
+  }
+});
+
 // Mount router under BOTH /api and / to handle all routing environments seamlessly
 app.use('/api', apiRouter);
 app.use('/', apiRouter);

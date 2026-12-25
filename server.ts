@@ -22,9 +22,26 @@ async function startLocalServer() {
 
   // Nếu chạy chế độ Production (--prod) và đã có thư mục build /dist thì phục vụ trực tiếp siêu tốc
   if (isProdFlag && fs.existsSync(distIndex)) {
-    app.use(express.static(distDir));
+    const assetsDir = path.resolve(distDir, 'assets');
+    if (fs.existsSync(assetsDir)) {
+      app.use(
+        '/assets',
+        express.static(assetsDir, {
+          maxAge: '1y',
+          immutable: true,
+          index: false,
+        })
+      );
+    }
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        index: false,
+      })
+    );
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(distIndex);
     });
   } else {
@@ -49,7 +66,7 @@ async function startLocalServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', async () => {
+  const server = app.listen(PORT, '0.0.0.0', async () => {
     const { primaryIp, lanUrls } = tunnelService.getLanAddresses(PORT);
     const sqliteDiag = dbService.getSqliteDiagnostics();
 
@@ -71,6 +88,26 @@ async function startLocalServer() {
       }
     }
   });
+
+  // Graceful Shutdown: Dừng Cloudflare Tunnel và checkpoint WAL sạch sẽ trước khi thoát
+  let isShuttingDown = false;
+  const gracefulShutdown = (signal: string) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`\n[Server] Nhận tín hiệu ${signal}, đang đóng kết nối an toàn...`);
+    tunnelService.stopTunnel();
+    server.close(() => {
+      dbService.closeGracefully();
+      process.exit(0);
+    });
+    setTimeout(() => {
+      dbService.closeGracefully();
+      process.exit(0);
+    }, 5000).unref();
+  };
+
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 }
 
 startLocalServer();

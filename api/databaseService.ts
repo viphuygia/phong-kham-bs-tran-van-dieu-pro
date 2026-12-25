@@ -51,9 +51,16 @@ export interface SqliteDiagnostics {
   auditLogsCount: number;
 }
 
+export interface SqliteBackupEntry {
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
 export class DatabaseService {
   private static instance: DatabaseService;
   private readonly dataDir: string;
+  private readonly backupsDir: string;
   private readonly sqliteDbFile: string;
   private readonly clinicDbFile: string;
   private readonly rootClinicDbFile: string;
@@ -70,6 +77,7 @@ export class DatabaseService {
 
   private constructor() {
     this.dataDir = process.env.VERCEL ? '/tmp/server_data' : path.resolve(process.cwd(), 'server_data');
+    this.backupsDir = path.join(this.dataDir, 'backups');
     this.sqliteDbFile = path.join(this.dataDir, 'clinic.sqlite');
     this.clinicDbFile = path.join(this.dataDir, 'clinic_db.json');
     this.rootClinicDbFile = path.resolve(process.cwd(), 'server_data', 'clinic_db.json');
@@ -202,6 +210,11 @@ export class DatabaseService {
       this.migrateLegacyDataToSqlite();
       this.isSqliteReady = true;
       console.log(`⚡ [SQLite Local Engine] Đã kích hoạt tại: ${this.sqliteDbFile} (WAL Mode = ON)`);
+
+      // Tự động tạo bản sao lưu nóng mỗi ngày một lần (không chặn luồng khởi động)
+      if (!process.env.VERCEL && !process.env.NODE_TEST_CONTEXT) {
+        this.scheduleDailyHotBackup();
+      }
     } catch (err) {
       console.error('[DatabaseService] Không thể khởi tạo SQLite, chuyển sang fallback JSON:', err);
       this.sqliteDb = null;
@@ -913,6 +926,127 @@ export class DatabaseService {
 
     this.cachedDiagnostics = { data: result, timestamp: Date.now() };
     return result;
+  }
+
+  private ensureBackupsDir(): void {
+    try {
+      if (!fs.existsSync(this.backupsDir)) {
+        fs.mkdirSync(this.backupsDir, { recursive: true });
+      }
+    } catch (err) {
+      console.warn('[DatabaseService] Không thể tạo thư mục backups:', err);
+    }
+  }
+
+  private scheduleDailyHotBackup(): void {
+    const runIfNeeded = () => {
+      try {
+        const todayPrefix = `clinic-${new Date().toISOString().slice(0, 10)}`;
+        const existing = this.listBackups();
+        if (!existing.some((b) => b.filename.startsWith(todayPrefix))) {
+          this.createHotBackup('daily-auto').catch((err) => {
+            console.warn('[DatabaseService] Auto hot backup thất bại:', err);
+          });
+        }
+      } catch {}
+    };
+
+    setTimeout(runIfNeeded, 8000).unref();
+    setInterval(runIfNeeded, 6 * 60 * 60 * 1000).unref();
+  }
+
+  /**
+   * Sao lưu nóng (Hot Backup) SQLite ngay cả khi đang mở WAL, giữ tối đa 14 bản gần nhất
+   */
+  public async createHotBackup(_reason: string = 'manual'): Promise<SqliteBackupEntry> {
+    if (!this.sqliteDb || !this.isSqliteReady) {
+      throw new Error('SQLite database chưa sẵn sàng để sao lưu.');
+    }
+
+    this.ensureBackupsDir();
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filename = `clinic-${stamp}.sqlite`;
+    const destPath = path.join(this.backupsDir, filename);
+
+    try {
+      await this.sqliteDb.backup(destPath);
+    } catch {
+      const escaped = destPath.replace(/'/g, "''");
+      this.sqliteDb.exec(`VACUUM INTO '${escaped}'`);
+    }
+
+    // Dọn bớt bản sao lưu cũ, giữ lại tối đa 14 bản mới nhất
+    const all = this.listBackups();
+    if (all.length > 14) {
+      for (const old of all.slice(14)) {
+        try {
+          fs.unlinkSync(path.join(this.backupsDir, old.filename));
+        } catch {}
+      }
+    }
+
+    const stat = fs.statSync(destPath);
+    return {
+      filename,
+      sizeBytes: stat.size,
+      createdAt: stat.mtime.toISOString(),
+    };
+  }
+
+  /**
+   * Liệt kê danh sách bản sao lưu SQLite (mới nhất trước)
+   */
+  public listBackups(): SqliteBackupEntry[] {
+    try {
+      if (!fs.existsSync(this.backupsDir)) return [];
+      const files = fs
+        .readdirSync(this.backupsDir)
+        .filter((f) => /^clinic-[0-9TZ_-]+\.sqlite$/.test(f));
+
+      return files
+        .map((filename) => {
+          const full = path.join(this.backupsDir, filename);
+          const stat = fs.statSync(full);
+          return {
+            filename,
+            sizeBytes: stat.size,
+            createdAt: stat.mtime.toISOString(),
+          };
+        })
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Lấy đường dẫn tuyệt đối của file backup (chống Path Traversal)
+   */
+  public getBackupFilePath(filename: string): string | null {
+    if (!filename || !/^clinic-[0-9TZ_-]+\.sqlite$/.test(filename)) {
+      return null;
+    }
+    const resolved = path.resolve(this.backupsDir, filename);
+    if (!resolved.startsWith(path.resolve(this.backupsDir) + path.sep)) {
+      return null;
+    }
+    return fs.existsSync(resolved) ? resolved : null;
+  }
+
+  /**
+   * Đóng SQLite an toàn kèm checkpoint WAL trước khi tắt server
+   */
+  public closeGracefully(): void {
+    if (!this.sqliteDb) return;
+    try {
+      this.sqliteDb.pragma('wal_checkpoint(TRUNCATE)');
+      this.sqliteDb.close();
+      this.sqliteDb = null;
+      this.isSqliteReady = false;
+      console.log('✓ [SQLite Local Engine] Đã checkpoint WAL và đóng kết nối an toàn.');
+    } catch (err) {
+      console.warn('[DatabaseService] Lỗi đóng SQLite:', err);
+    }
   }
 
   public getStorageStatus(): { mode: 'CLOUD' | 'LOCAL'; provider: string } {

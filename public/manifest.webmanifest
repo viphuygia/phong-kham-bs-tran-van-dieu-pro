@@ -1,0 +1,20 @@
+{
+  "name": "Phòng Khám BS. Trần Văn Diệu",
+  "short_name": "PK BS. Diệu",
+  "description": "Phần mềm quản lý phòng khám, kê toa điện tử & tra cứu 3.076+ biệt dược Local-First (SQLite WAL).",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0f17",
+  "theme_color": "#065f46",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
