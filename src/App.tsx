@@ -86,10 +86,14 @@ const RemoteAccessModal = React.lazy(() =>
 const CameraIotHubModal = React.lazy(() =>
   import('./components/CameraIotHubModal').then((m) => ({ default: m.CameraIotHubModal }))
 );
+const CommandPaletteModal = React.lazy(() =>
+  import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+);
 import {
   getStoredToken,
   getStoredUser,
   clearSession,
+  logoutSession,
   fetchMe,
   getAuthHeaders,
   fetchUsers,
@@ -258,9 +262,14 @@ export default function App() {
     } catch {}
   }, [layoutMode]);
 
-  // Phím tắt nhanh Ctrl+Alt+T chuyển nhanh qua lại giữa 4 theme
+  // Phím tắt nhanh Ctrl+Alt+T chuyển nhanh qua lại giữa 4 theme & Ctrl+K mở Spotlight Command Palette
   useEffect(() => {
     const handleThemeKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+        return;
+      }
       if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 't') {
         e.preventDefault();
         setThemeMode((prev) => {
@@ -357,6 +366,7 @@ export default function App() {
   const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
   const [isRemoteAccessModalOpen, setIsRemoteAccessModalOpen] = useState(false);
   const [isCameraIotModalOpen, setIsCameraIotModalOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [networkStatus, setNetworkStatus] = useState<NetworkStatusData | null>(null);
   const [isReportsModalOpen, setIsReportsModalOpen] = useState(() => initialRouteRef.current.tab === 'reports');
   const [isAppointmentsModalOpen, setIsAppointmentsModalOpen] = useState(
@@ -985,7 +995,7 @@ export default function App() {
           </p>
           <button
             onClick={() => {
-              clearSession();
+              void logoutSession();
               setAuthUser(null);
             }}
             className="mt-5 px-4 py-2 bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-700"
@@ -1036,6 +1046,7 @@ export default function App() {
           onOpenUserGuide={() => setIsUserGuideModalOpen(true)}
           onOpenLanConnect={() => setIsRemoteAccessModalOpen(true)}
           onOpenCameraIot={() => setIsCameraIotModalOpen(true)}
+          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           isTunnelActive={networkStatus?.tunnel?.status === 'ACTIVE'}
           totalPatientsCount={patients.length}
           totalPrescriptionsCount={prescriptions.length}
@@ -1054,7 +1065,7 @@ export default function App() {
           onAiModelChange={handleAiModelChange}
           onGoogleLogin={() => {}}
           onGoogleLogout={() => {
-            clearSession();
+            void logoutSession();
             setAuthUser(null);
           }}
         />
@@ -1204,10 +1215,10 @@ export default function App() {
           <div className="md:col-span-3 flex items-center justify-end gap-2.5 text-[11px] shrink-0">
             <span
               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold cursor-default"
-              title="Tuân thủ Luật 116/2025/QH15 và Nghị định 333/2026/NĐ-CP về hồ sơ bệnh án điện tử"
+              title="Tuân thủ Luật KCB 15/2023/QH15, Thông tư 26/2025/TT-BYT & Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>Zero-Trust (NĐ 333)</span>
+              <span>TT 26/2025 &amp; Luật 91/2025</span>
             </span>
 
             <button
@@ -1433,6 +1444,30 @@ export default function App() {
             isOpen={isCameraIotModalOpen}
             onClose={() => setIsCameraIotModalOpen(false)}
             isAdmin={authUser?.role === 'SUPER_ADMIN'}
+          />
+        )}
+
+        {/* Spotlight Command Palette (Ctrl+K) */}
+        {isCommandPaletteOpen && (
+          <CommandPaletteModal
+            isOpen={isCommandPaletteOpen}
+            onClose={() => setIsCommandPaletteOpen(false)}
+            patients={patients}
+            catalog={pharmacyCatalog}
+            onSelectPatient={handleSelectPatientForExam}
+            onOpenCameraIot={() => setIsCameraIotModalOpen(true)}
+            onOpenRemoteAccess={() => setIsRemoteAccessModalOpen(true)}
+            onOpenReports={() => {
+              setIsReportsModalOpen(true);
+              navigateTo('reports');
+            }}
+            onOpenLegal={() => setIsLegalModalOpen(true)}
+            onOpenPharmacy={() => setIsPharmacyModalOpen(true)}
+            onOpenAi={() => setIsAiAssistantOpen(true)}
+            onLockApp={() => setIsPinLocked(true)}
+            onNavigateTab={setActiveTab}
+            onThemeChange={setThemeMode}
+            onLayoutChange={setLayoutMode}
           />
         )}
       </Suspense>

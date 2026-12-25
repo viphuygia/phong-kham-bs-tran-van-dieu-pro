@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { spawn, ChildProcess, execSync } from 'child_process';
 import { dbService } from './databaseService.js';
+import { encryptSecret, decryptSecret } from './cryptoVault.js';
 import type {
   CameraConfig,
   CameraStorageSettings,
@@ -126,7 +127,7 @@ class CameraService {
       protocol: input.protocol || 'rtsp',
       url: String(input.url || '').trim(),
       username: input.username ? String(input.username).trim() : '',
-      password: input.password ? String(input.password) : '',
+      password: input.password ? encryptSecret(String(input.password)) : '',
       enabled: input.enabled !== false,
       recordEnabled: Boolean(input.recordEnabled),
       createdAt: now,
@@ -152,7 +153,9 @@ class CameraService {
       username: patch.username !== undefined ? String(patch.username).trim() : existing.username,
       password:
         patch.password !== undefined && patch.password !== '••••••••'
-          ? String(patch.password)
+          ? patch.password
+            ? encryptSecret(String(patch.password))
+            : ''
           : existing.password,
       enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
       recordEnabled: patch.recordEnabled !== undefined ? Boolean(patch.recordEnabled) : existing.recordEnabled,
@@ -184,7 +187,13 @@ class CameraService {
       const parsed = new URL(rawUrl);
       if (!parsed.username) {
         parsed.username = cam.username;
-        if (cam.password) parsed.password = cam.password;
+        if (cam.password) {
+          try {
+            parsed.password = decryptSecret(cam.password);
+          } catch {
+            parsed.password = cam.password;
+          }
+        }
       }
       return parsed.toString();
     } catch {

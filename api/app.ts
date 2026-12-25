@@ -7,7 +7,19 @@ import { dbService } from './databaseService.js';
 import { tunnelService } from './tunnelService.js';
 import { cameraService } from './cameraService.js';
 import { iotService } from './iotService.js';
-import { signToken, verifyToken, verifyMasterAdmin, hashPasswordWithSalt } from './authService.js';
+import {
+  signToken,
+  verifyToken,
+  verifyMasterAdmin,
+  verifyUserCredentials,
+  hashPasswordWithSalt,
+} from './authService.js';
+import {
+  generateTotpSecret,
+  buildTotpOtpAuthUri,
+  verifyTotpCode,
+} from './totpService.js';
+import { encryptSecret, decryptSecret } from './cryptoVault.js';
 import { executeGeminiWithFallback, GEMINI_MODEL_CHAIN } from './geminiService.js';
 
 dotenv.config();
@@ -17,13 +29,20 @@ export const app = express();
 app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '5mb' }));
 
-// ================= BẢO MẬT & SECURITY HARDENING (LUẬT 116/2025/QH15 & NĐ 333/2026/NĐ-CP) =================
-app.use((_req, res, next) => {
+// ================= BẢO MẬT & SECURITY HARDENING (LUẬT 91/2025/QH15 & TT 26/2025/TT-BYT) =================
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; worker-src 'self' blob:; connect-src 'self' https:; frame-src 'self' https://accounts.google.com; object-src 'none'; base-uri 'self';"
+  );
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
@@ -188,7 +207,17 @@ export const authMiddleware: express.RequestHandler = async (req, res, next) => 
     });
   }
 
+  // Kiểm tra phiên đăng nhập đang hoạt động (cho phép thu hồi phiên từ xa tức thì)
+  if (payload.jti && !dbService.isSessionActive(payload.jti)) {
+    return res.status(401).json({
+      success: false,
+      error: 'SESSION_REVOKED',
+      message: 'Phiên đăng nhập này đã bị thu hồi hoặc đã đăng xuất. Vui lòng đăng nhập lại.',
+    });
+  }
+
   (req as any).user = latestUser;
+  (req as any).sessionJti = payload.jti || '';
   next();
 };
 
@@ -208,16 +237,16 @@ export const adminOnlyMiddleware: express.RequestHandler = (req, res, next) => {
 
 // ================= AUTHENTICATION & ZERO-TRUST ENDPOINTS =================
 
-// 1. Đăng nhập Master Admin (Email / Username + Mật khẩu cố định) - Bảo vệ chống Brute-Force & Timing Attack
-apiRouter.post('/auth/login-admin', async (req, res) => {
+// 1. Đăng nhập đầy đủ (Master Admin & Thành viên APPROVED có mật khẩu) + Hỗ trợ 2FA TOTP & Quản lý phiên
+const handlePasswordLogin: express.RequestHandler = async (req, res) => {
   try {
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
-    
+
     // Kiểm tra khóa tạm thời chống tấn công dò mật khẩu
     const lockout = checkAdminAuthLockout(clientIp);
     if (lockout.isLocked) {
       await dbService.recordAuditLog({
-        action: 'ADMIN_BRUTE_FORCE_BLOCKED',
+        action: 'AUTH_BRUTE_FORCE_BLOCKED',
         ip: clientIp,
         status: 'BLOCKED',
         userAgent: req.headers['user-agent'],
@@ -230,67 +259,240 @@ apiRouter.post('/auth/login-admin', async (req, res) => {
       });
     }
 
-    const { emailOrUsername, password } = req.body || {};
+    const { emailOrUsername, password, totpCode } = req.body || {};
 
     if (!emailOrUsername || !password) {
-      return res.status(400).json({ success: false, error: 'Thiếu tài khoản hoặc mật khẩu quản trị' });
+      return res.status(400).json({ success: false, error: 'Thiếu tài khoản hoặc mật khẩu đăng nhập' });
     }
 
-    const isValid = await verifyMasterAdmin(emailOrUsername, password);
-    if (!isValid) {
+    const authCheck = await verifyUserCredentials(emailOrUsername, password);
+    if (!authCheck.valid || !authCheck.email) {
       const fails = recordAdminAuthFailure(clientIp);
       await dbService.recordAuditLog({
-        action: fails >= ADMIN_AUTH_MAX_FAILURES ? 'ADMIN_BRUTE_FORCE_TRIGGERED' : 'ADMIN_LOGIN_FAILED',
+        action: fails >= ADMIN_AUTH_MAX_FAILURES ? 'ADMIN_BRUTE_FORCE_TRIGGERED' : 'LOGIN_FAILED',
         ip: clientIp,
         status: fails >= ADMIN_AUTH_MAX_FAILURES ? 'BLOCKED' : 'FAILURE',
         userAgent: req.headers['user-agent'],
         details: { inputUser: emailOrUsername, failureCount: fails, maxAllowed: ADMIN_AUTH_MAX_FAILURES },
       });
-      
+
       return res.status(401).json({
         success: false,
         error: fails >= ADMIN_AUTH_MAX_FAILURES
           ? 'Đã thử sai quá 5 lần. IP của bạn tạm thời bị khóa trong 15 phút để bảo vệ hệ thống y tế.'
-          : `Tài khoản hoặc mật khẩu quản trị viên không chính xác. Bạn còn ${ADMIN_AUTH_MAX_FAILURES - fails} lần thử.`,
+          : `Tài khoản hoặc mật khẩu không chính xác. Bạn còn ${ADMIN_AUTH_MAX_FAILURES - fails} lần thử.`,
       });
+    }
+
+    let userRecord = dbService.getUserAuthRecord(authCheck.email);
+    if (authCheck.isMasterAdmin && !userRecord) {
+      await dbService.upsertAuthorizedUser({
+        email: authCheck.email,
+        full_name: 'Bác Sĩ Trần Văn Diệu (Master Admin)',
+        role: 'SUPER_ADMIN',
+        status: 'APPROVED',
+        approved_by: 'SYSTEM_MASTER',
+      });
+      userRecord = dbService.getUserAuthRecord(authCheck.email);
+    }
+
+    // Kiểm tra xác thực 2 lớp (2FA TOTP RFC 6238) nếu tài khoản đã kích hoạt
+    if (userRecord?.totp_enabled && userRecord.totp_secret) {
+      if (!totpCode) {
+        return res.status(200).json({
+          success: false,
+          requires2fa: true,
+          message: 'Tài khoản đã bật bảo mật 2 lớp (2FA). Vui lòng nhập mã 6 số từ ứng dụng Google Authenticator / Authy.',
+        });
+      }
+      const decryptedSecret = decryptSecret(userRecord.totp_secret);
+      if (!verifyTotpCode(decryptedSecret, String(totpCode))) {
+        const fails = recordAdminAuthFailure(clientIp);
+        await dbService.recordAuditLog({
+          action: 'LOGIN_2FA_FAILED',
+          ip: clientIp,
+          status: 'FAILURE',
+          userAgent: req.headers['user-agent'],
+          details: { email: authCheck.email, failureCount: fails },
+        });
+        return res.status(401).json({
+          success: false,
+          requires2fa: true,
+          error: `Mã xác thực 2 lớp (6 số) không chính xác. Bạn còn ${Math.max(0, ADMIN_AUTH_MAX_FAILURES - fails)} lần thử.`,
+        });
+      }
     }
 
     // Đăng nhập thành công -> Reset bộ đếm thử sai của IP này
     resetAdminAuthFailures(clientIp);
 
-    const adminEmail = (process.env.ADMIN_EMAIL || 'tranminhhuy3031998@gmail.com').toLowerCase().trim();
-    const adminUser = await dbService.upsertAuthorizedUser({
-      email: adminEmail,
-      full_name: 'Bác Sĩ Trần Văn Diệu (Master Admin)',
-      role: 'SUPER_ADMIN',
-      status: 'APPROVED',
-      approved_by: 'SYSTEM_MASTER',
-    });
+    const activeUser = userRecord?.user || (await dbService.getAuthorizedUser(authCheck.email));
+    if (!activeUser) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tài khoản.' });
+    }
 
-    const token = signToken({
-      email: adminUser.email,
-      role: adminUser.role,
-      status: adminUser.status,
-      fullName: adminUser.full_name,
-      avatarUrl: adminUser.avatar_url,
-    });
+    const expiresInSec = 7 * 24 * 60 * 60;
+    const token = signToken(
+      {
+        email: activeUser.email,
+        role: activeUser.role,
+        status: activeUser.status,
+        fullName: activeUser.full_name,
+        avatarUrl: activeUser.avatar_url,
+      },
+      expiresInSec
+    );
+    const decoded = verifyToken(token);
+    if (decoded?.jti) {
+      dbService.createSession({
+        jti: decoded.jti,
+        email: activeUser.email,
+        role: activeUser.role,
+        ip: clientIp,
+        userAgent: String(req.headers['user-agent'] || 'Client'),
+        expiresInSec,
+      });
+    }
 
     await dbService.recordAuditLog({
-      action: 'ADMIN_LOGIN_SUCCESS',
+      action: authCheck.isMasterAdmin ? 'ADMIN_LOGIN_SUCCESS' : 'STAFF_LOGIN_SUCCESS',
       ip: clientIp,
       status: 'SUCCESS',
       userAgent: req.headers['user-agent'],
-      details: { email: adminEmail, role: 'SUPER_ADMIN' },
+      details: { email: activeUser.email, role: activeUser.role, used2fa: Boolean(userRecord?.totp_enabled) },
     });
 
     return res.json({
       success: true,
       token,
-      user: adminUser,
+      user: activeUser,
     });
   } catch (err: unknown) {
     return res.status(500).json({ success: false, error: (err as Error).message });
   }
+};
+
+apiRouter.post('/auth/login-admin', handlePasswordLogin);
+apiRouter.post('/auth/login', handlePasswordLogin);
+
+// Đăng xuất -> thu hồi ngay phiên hiện tại trong SQLite
+apiRouter.post('/auth/logout', authMiddleware, async (req, res) => {
+  const jti = (req as any).sessionJti;
+  if (jti) dbService.revokeSession(jti);
+  return res.json({ success: true });
+});
+
+// Quản lý bảo mật 2 lớp (2FA TOTP RFC 6238)
+apiRouter.get('/auth/2fa/status', authMiddleware, (req, res) => {
+  const user = (req as any).user;
+  const rec = dbService.getUserAuthRecord(user.email);
+  return res.json({ success: true, enabled: Boolean(rec?.totp_enabled) });
+});
+
+apiRouter.post('/auth/2fa/setup', authMiddleware, (req, res) => {
+  const user = (req as any).user;
+  const secret = generateTotpSecret();
+  const otpauthUri = buildTotpOtpAuthUri({
+    secret,
+    accountName: user.email,
+    issuer: 'PK BS. Trần Văn Diệu',
+  });
+  dbService.setUserTotp(user.email, encryptSecret(secret), false);
+  return res.json({ success: true, secret, otpauthUri });
+});
+
+apiRouter.post('/auth/2fa/enable', authMiddleware, async (req, res) => {
+  const user = (req as any).user;
+  const { code } = req.body || {};
+  const rec = dbService.getUserAuthRecord(user.email);
+  if (!rec?.totp_secret) {
+    return res.status(400).json({ success: false, error: 'Vui lòng tạo mã QR 2FA trước.' });
+  }
+  const secret = decryptSecret(rec.totp_secret);
+  if (!verifyTotpCode(secret, String(code || ''))) {
+    return res.status(400).json({ success: false, error: 'Mã xác thực 6 số không đúng. Vui lòng thử lại.' });
+  }
+  dbService.setUserTotp(user.email, rec.totp_secret, true);
+  await dbService.recordAuditLog({
+    action: 'USER_2FA_ENABLED',
+    ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1',
+    status: 'SUCCESS',
+    userAgent: req.headers['user-agent'],
+    details: { email: user.email },
+  });
+  return res.json({ success: true, enabled: true });
+});
+
+apiRouter.post('/auth/2fa/disable', authMiddleware, async (req, res) => {
+  const user = (req as any).user;
+  const { code } = req.body || {};
+  const rec = dbService.getUserAuthRecord(user.email);
+  if (rec?.totp_enabled && rec.totp_secret) {
+    const secret = decryptSecret(rec.totp_secret);
+    if (!verifyTotpCode(secret, String(code || ''))) {
+      return res.status(400).json({ success: false, error: 'Mã xác thực 6 số không đúng để tắt 2FA.' });
+    }
+  }
+  dbService.setUserTotp(user.email, null, false);
+  await dbService.recordAuditLog({
+    action: 'USER_2FA_DISABLED',
+    ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1',
+    status: 'SUCCESS',
+    userAgent: req.headers['user-agent'],
+    details: { email: user.email },
+  });
+  return res.json({ success: true, enabled: false });
+});
+
+// Quản lý Phiên Đăng Nhập (Active Sessions)
+apiRouter.get('/auth/sessions', authMiddleware, (req, res) => {
+  const user = (req as any).user;
+  const currentJti = (req as any).sessionJti;
+  const sessions = dbService.listActiveSessions(user.role === 'SUPER_ADMIN' ? undefined : user.email);
+  return res.json({
+    success: true,
+    currentJti,
+    sessions: sessions.map((s) => ({ ...s, isCurrent: s.jti === currentJti })),
+  });
+});
+
+apiRouter.delete('/auth/sessions/:jti', authMiddleware, (req, res) => {
+  const user = (req as any).user;
+  const targetJti = req.params.jti;
+  const all = dbService.listActiveSessions(user.role === 'SUPER_ADMIN' ? undefined : user.email);
+  if (!all.some((s) => s.jti === targetJti)) {
+    return res.status(404).json({ success: false, error: 'Không tìm thấy phiên đăng nhập.' });
+  }
+  dbService.revokeSession(targetJti);
+  return res.json({ success: true });
+});
+
+apiRouter.post('/auth/sessions/revoke-others', authMiddleware, (req, res) => {
+  const user = (req as any).user;
+  const currentJti = (req as any).sessionJti || '';
+  const count = dbService.revokeOtherSessions(user.email, currentJti);
+  return res.json({ success: true, revokedCount: count });
+});
+
+// Cấp / đặt lại mật khẩu cho thành viên nội bộ (chỉ SUPER_ADMIN)
+apiRouter.post('/auth/set-user-password', authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  const { email, newPassword } = req.body || {};
+  if (!email || !newPassword || String(newPassword).length < 8) {
+    return res.status(400).json({ success: false, error: 'Vui lòng cung cấp email và mật khẩu tối thiểu 8 ký tự.' });
+  }
+  const hash = hashPasswordWithSalt(String(newPassword));
+  const ok = dbService.setUserPasswordHash(String(email), hash);
+  if (!ok) {
+    return res.status(404).json({ success: false, error: 'Không tìm thấy tài khoản.' });
+  }
+  await dbService.recordAuditLog({
+    action: 'STAFF_PASSWORD_SET',
+    ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1',
+    status: 'SUCCESS',
+    userAgent: req.headers['user-agent'],
+    details: { targetEmail: email, setBy: (req as any).user?.email },
+  });
+  return res.json({ success: true, message: `Đã đặt mật khẩu đăng nhập cho tài khoản ${email}.` });
 });
 
 // 2. Đăng nhập Google SSO (Bắt buộc xác thực Google ID Token; email trực tiếp chỉ gửi yêu cầu PENDING)
@@ -431,13 +633,28 @@ apiRouter.post('/auth/google', async (req, res) => {
     }
 
     // Chỉ cấp JWT khi Google ID Token đã được xác thực hợp lệ
-    const token = signToken({
-      email: user.email,
-      role: user.role,
-      status: user.status,
-      fullName: user.full_name,
-      avatarUrl: user.avatar_url,
-    });
+    const expiresInSec = 7 * 24 * 60 * 60;
+    const token = signToken(
+      {
+        email: user.email,
+        role: user.role,
+        status: user.status,
+        fullName: user.full_name,
+        avatarUrl: user.avatar_url,
+      },
+      expiresInSec
+    );
+    const decoded = verifyToken(token);
+    if (decoded?.jti) {
+      dbService.createSession({
+        jti: decoded.jti,
+        email: user.email,
+        role: user.role,
+        ip: clientIp,
+        userAgent: String(req.headers['user-agent'] || 'Client'),
+        expiresInSec,
+      });
+    }
 
     await dbService.recordAuditLog({
       action: 'USER_LOGIN_SUCCESS',

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { dbService } from './databaseService.js';
 import { cameraService } from './cameraService.js';
+import { encryptSecret, decryptSecret } from './cryptoVault.js';
 import type {
   IotDeviceConfig,
   IotTuyaCredentials,
@@ -161,7 +162,16 @@ class IotService {
 
   public getTuyaCredentials(): IotTuyaCredentials | null {
     const saved = dbService.getSetting<IotTuyaCredentials | null>(TUYA_CRED_KEY, null);
-    if (saved?.accessId && saved?.accessSecret) return saved;
+    if (saved?.accessId && saved?.accessSecret) {
+      try {
+        return {
+          ...saved,
+          accessSecret: decryptSecret(saved.accessSecret),
+        };
+      } catch {
+        return null;
+      }
+    }
     const envId = process.env.TUYA_ACCESS_ID?.trim();
     const envSecret = process.env.TUYA_ACCESS_SECRET?.trim();
     if (envId && envSecret) {
@@ -176,7 +186,16 @@ class IotService {
 
   public getHaCredentials(): IotHomeAssistantCredentials | null {
     const saved = dbService.getSetting<IotHomeAssistantCredentials | null>(HA_CRED_KEY, null);
-    if (saved?.baseUrl && saved?.token) return saved;
+    if (saved?.baseUrl && saved?.token) {
+      try {
+        return {
+          ...saved,
+          token: decryptSecret(saved.token),
+        };
+      } catch {
+        return null;
+      }
+    }
     const envUrl = process.env.HOME_ASSISTANT_URL?.trim();
     const envToken = process.env.HOME_ASSISTANT_TOKEN?.trim();
     if (envUrl && envToken) {
@@ -191,12 +210,13 @@ class IotService {
   }): void {
     if (input.tuya) {
       const current = this.getTuyaCredentials() || { accessId: '', accessSecret: '', region: 'sg' as const };
+      const plainSecret =
+        input.tuya.accessSecret && input.tuya.accessSecret !== '••••••••'
+          ? String(input.tuya.accessSecret).trim()
+          : current.accessSecret;
       const next: IotTuyaCredentials = {
         accessId: input.tuya.accessId !== undefined ? String(input.tuya.accessId).trim() : current.accessId,
-        accessSecret:
-          input.tuya.accessSecret && input.tuya.accessSecret !== '••••••••'
-            ? String(input.tuya.accessSecret).trim()
-            : current.accessSecret,
+        accessSecret: encryptSecret(plainSecret),
         region: input.tuya.region || current.region || 'sg',
       };
       dbService.setSetting(TUYA_CRED_KEY, next);
@@ -205,15 +225,16 @@ class IotService {
 
     if (input.homeAssistant) {
       const current = this.getHaCredentials() || { baseUrl: '', token: '' };
+      const plainToken =
+        input.homeAssistant.token && input.homeAssistant.token !== '••••••••'
+          ? String(input.homeAssistant.token).trim()
+          : current.token;
       const next: IotHomeAssistantCredentials = {
         baseUrl:
           input.homeAssistant.baseUrl !== undefined
             ? String(input.homeAssistant.baseUrl).replace(/\/+$/, '').trim()
             : current.baseUrl,
-        token:
-          input.homeAssistant.token && input.homeAssistant.token !== '••••••••'
-            ? String(input.homeAssistant.token).trim()
-            : current.token,
+        token: encryptSecret(plainToken),
       };
       dbService.setSetting(HA_CRED_KEY, next);
     }

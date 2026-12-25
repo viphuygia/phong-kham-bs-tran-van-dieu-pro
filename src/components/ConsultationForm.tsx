@@ -1741,13 +1741,17 @@ export const ConsultationForm: React.FC<ConsultationFormProps> = ({
                       <Clock className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                       Số ngày:
                     </span>
-                    {[5, 7, 14, 30].map((d) => (
+                    {[5, 7, 14, 30, 60, 90].map((d) => (
                       <button
                         key={d}
                         type="button"
                         onClick={() => handleSetAllDurationDays(d)}
                         className="px-2 py-1 rounded text-[11px] font-bold bg-white dark:bg-slate-900 hover:bg-emerald-700 hover:text-white text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer"
-                        title={`Đặt tất cả thuốc trong đơn uống ${d} ngày`}
+                        title={
+                          d >= 60
+                            ? `Đặt tất cả thuốc trong đơn uống ${d} ngày (Bệnh mạn tính — Thông tư 26/2025/TT-BYT)`
+                            : `Đặt tất cả thuốc trong đơn uống ${d} ngày`
+                        }
                       >
                         {d}N
                       </button>

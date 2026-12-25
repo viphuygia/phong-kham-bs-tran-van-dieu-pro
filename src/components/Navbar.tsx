@@ -30,6 +30,7 @@ import {
   Mail,
   KeyRound,
   Camera,
+  Search,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -54,6 +55,7 @@ interface NavbarProps {
   onOpenUserGuide?: () => void;
   onOpenLanConnect?: () => void;
   onOpenCameraIot?: () => void;
+  onOpenCommandPalette?: () => void;
   isTunnelActive?: boolean;
   totalPatientsCount: number;
   totalPrescriptionsCount: number;
@@ -98,6 +100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenUserGuide,
   onOpenLanConnect,
   onOpenCameraIot,
+  onOpenCommandPalette,
   isTunnelActive = false,
   totalPatientsCount,
   totalPrescriptionsCount,
@@ -195,6 +198,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                 F3
               </kbd>
             </button>
+
+            {/* Spotlight Command Palette Trigger (Ctrl+K) */}
+            {onOpenCommandPalette && (
+              <button
+                type="button"
+                onClick={onOpenCommandPalette}
+                aria-label="Mở tìm kiếm nhanh Spotlight (Ctrl+K)"
+                title="Tìm nhanh bệnh nhân, thuốc, camera & lệnh điều khiển (Ctrl+K)"
+                className="h-8.5 px-2 sm:px-2.5 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-md text-xs font-semibold flex items-center gap-1.5 border border-slate-200/80 dark:border-slate-700/80 transition-colors cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="hidden 2xl:inline text-slate-500 dark:text-slate-400">Tìm nhanh...</span>
+                <kbd className="hidden sm:inline px-1 py-0.2 text-[9px] font-mono bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 rounded border border-slate-300 dark:border-slate-700 font-bold">
+                  Ctrl+K
+                </kbd>
+              </button>
+            )}
 
             {/* Theme & Layout Switcher (Bổ sung Đa Lựa Chọn Giao Diện) */}
             {onThemeChange && onLayoutChange && (

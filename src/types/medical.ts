@@ -49,6 +49,7 @@ export interface Patient {
   gender: 'nam' | 'nu' | 'khac'; // Giới tính
   phone: string; // Số điện thoại
   address?: string; // Địa chỉ
+  nationalId?: string; // Số định danh cá nhân / CCCD 12 số (bắt buộc theo Thông tư 26/2025/TT-BYT)
   healthInsuranceNumber?: string; // Số thẻ BHYT (nếu có)
   bloodType?: string; // Nhóm máu
   allergies: string[]; // Dị ứng thuốc & thực phẩm

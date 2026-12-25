@@ -19,6 +19,7 @@ import {
 import { useSmartPagination } from '../hooks/useSmartPagination';
 import { ClinicPaginationBar } from './ClinicPaginationBar';
 import { matchesVietnameseSearch } from '../utils/vietnameseSearch';
+import { getAuthHeaders } from '../utils/authClient';
 
 interface LegalComplianceModalProps {
   isOpen: boolean;
@@ -76,7 +77,9 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
   const fetchAuditLogs = async () => {
     setIsLoadingLogs(true);
     try {
-      const res = await fetch('/api/security/audit-logs');
+      const res = await fetch('/api/security/audit-logs', {
+        headers: getAuthHeaders(),
+      });
       const data = await res.json();
       if (data.success && Array.isArray(data.logs)) {
         setAuditLogs(data.logs);
@@ -116,11 +119,11 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
                   Kiểm Định Pháp Lý Y Tế Việt Nam &amp; An Ninh Mạng
                 </h2>
                 <span className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
-                  Chuẩn Luật 91/2025/QH15 &amp; 116/2025/QH15
+                  Chuẩn TT 26/2025/TT-BYT &amp; Luật 91/2025/QH15
                 </span>
               </div>
               <p className="text-xs text-emerald-100/90">
-                Tuân thủ Luật Khám bệnh, chữa bệnh 15/2023, Luật Bảo vệ Dữ liệu Cá nhân 91/2025, Luật An ninh mạng 116/2025 &amp; Chuẩn Đơn Thuốc Bộ Y Tế
+                Tuân thủ Luật Khám bệnh, chữa bệnh 15/2023/QH15, Nghị định 96/2023/NĐ-CP, Thông tư 26/2025/TT-BYT (thay thế TT 52/2017) &amp; Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15
               </p>
             </div>
           </div>
@@ -166,29 +169,32 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
 
         {/* Modal Content */}
         <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar space-y-5 text-xs sm:text-sm">
-          {/* TAB 1: PHÁP LUẬT VIỆT NAM (BYT & LUẬT BẢO VỆ DỮ LIỆU CÁ NHÂN 2025) */}
+          {/* TAB 1: PHÁP LUẬT VIỆT NAM (LUẬT 15/2023, TT 26/2025/TT-BYT & LUẬT 91/2025/QH15) */}
           {activeTab === 'vn' && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
                 <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  <span>Kê Đơn Thuốc Hợp Chuẩn Theo Thông Tư 52/2017/TT-BYT &amp; 04/2022/TT-BYT</span>
+                  <span>Kê Đơn Thuốc Hợp Chuẩn Theo Thông Tư 26/2025/TT-BYT (Thay Thế TT 52/2017/TT-BYT)</span>
                 </div>
                 <ul className="list-disc list-inside space-y-2 text-slate-700 dark:text-slate-300 text-xs leading-relaxed">
                   <li>
-                    <strong>Ghi tên biệt dược kèm tên chung quốc tế (Khoản 3 Điều 6 TT 52/2017/TT-BYT):</strong> Mọi thuốc trong đơn in đều ghi rõ tên thương mại, tên hoạt chất quốc tế (INN), hàm lượng, dạng bào chế và đường dùng.
+                    <strong>Hiệu lực pháp lý mới nhất:</strong> Thông tư <strong>26/2025/TT-BYT</strong> (hiệu lực 01/07/2025) chính thức thay thế hoàn toàn Thông tư 52/2017/TT-BYT, hướng dẫn thi hành <strong>Luật Khám bệnh, chữa bệnh số 15/2023/QH15</strong> và <strong>Nghị định 96/2023/NĐ-CP</strong>.
                   </li>
                   <li>
-                    <strong>Quy tắc chữ số 0 phía trước số lượng nhỏ hơn 10 (Khoản 4 Điều 6 TT 52/2017/TT-BYT):</strong> Tự động định dạng <code>05 viên</code>, <code>07 gói</code> nhằm chống sửa chữa, gian lận số lượng thuốc sau khi in.
+                    <strong>Bắt buộc Số định danh cá nhân / CCCD (12 số):</strong> Hồ sơ bệnh nhân hỗ trợ nhập và lưu trữ Số định danh cá nhân / CCCD theo đúng chuẩn kê đơn thuốc điện tử quốc gia.
                   </li>
                   <li>
-                    <strong>Dòng khóa cuối đơn thuốc (Khoản 6 Điều 6 TT 52/2017/TT-BYT):</strong> Tự động chèn dòng khóa: <em>&quot;--- Cộng khoản: 0X thuốc ---&quot;</em> ngăn chèn thêm thuốc trái phép.
+                    <strong>Kê đơn dài ngày bệnh mạn tính (tối đa 90 ngày):</strong> Cho phép chọn nhanh phác đồ <code>60N</code> và <code>90N</code> đối với 252 bệnh/nhóm bệnh mạn tính theo Phụ lục VII của Thông tư 26/2025/TT-BYT.
                   </li>
                   <li>
-                    <strong>Người bệnh &lt; 72 tháng tuổi:</strong> Bắt buộc có thông tin cân nặng, họ tên người đưa trẻ đi khám và liên hệ giám hộ.
+                    <strong>Bỏ giới hạn mua thuốc trong 5 ngày &amp; Gộp 01 đơn duy nhất:</strong> Người bệnh khám nhiều chuyên khoa trong cùng một lần khám được tổng hợp vào 01 đơn thống nhất để chống trùng lặp hoạt chất và tương tác thuốc bất lợi.
                   </li>
                   <li>
-                    <strong>Chứng chỉ hành nghề &amp; Giấy phép hoạt động:</strong> Phân biệt rõ CCHN Bác sĩ ({clinicInfo.doctorTitle} {clinicInfo.doctorName} - {clinicInfo.practicingCertificate || '04512/HCM-CCHN'}) và GPHĐ Phòng khám ({clinicInfo.licenseNumber}).
+                    <strong>Ghi tên chung quốc tế (INN) &amp; quy tắc chống gian lận số lượng:</strong> Tự động hiển thị hoạt chất quốc tế, định dạng chữ số 0 trước số lượng &lt; 10 (<code>05 viên</code>) và chèn dòng khóa cuối đơn thuốc.
+                  </li>
+                  <li>
+                    <strong>Giấy phép hành nghề (GPHN) &amp; GPHĐ:</strong> Phân biệt rõ GPHN/CCHN Bác sĩ ({clinicInfo.doctorTitle} {clinicInfo.doctorName} - {clinicInfo.practicingCertificate || '04512/HCM-CCHN'}) và GPHĐ Phòng khám ({clinicInfo.licenseNumber}).
                   </li>
                 </ul>
               </div>
@@ -196,17 +202,20 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
               <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-2.5">
                 <div className="flex items-center gap-2 font-bold text-blue-900 dark:text-blue-200">
                   <Lock className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
-                  <span>Bảo Vệ Dữ Liệu Y Tế Nhạy Cảm (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP)</span>
+                  <span>Bảo Vệ Dữ Liệu Y Tế Nhạy Cảm (Luật 91/2025/QH15 &amp; Nghị định 13/2023/NĐ-CP)</span>
                 </div>
                 <ul className="list-disc list-inside space-y-2 text-slate-700 dark:text-slate-300 text-xs leading-relaxed">
                   <li>
-                    <strong>Phân loại dữ liệu cá nhân nhạy cảm:</strong> Theo Luật số 91/2025/QH15, hồ sơ bệnh án, tiền sử bệnh lý, kết quả khám, chỉ số sinh hiệu và đơn thuốc của bệnh nhân là dữ liệu cá nhân nhạy cảm, áp dụng mức bảo vệ an toàn cao nhất.
+                    <strong>Dữ liệu cá nhân nhạy cảm tối đa:</strong> Hồ sơ bệnh án, tiền sử bệnh, chỉ số sinh hiệu và đơn thuốc được phân loại là dữ liệu cá nhân nhạy cảm theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (thông qua 26/06/2025) và Nghị định 13/2023/NĐ-CP.
                   </li>
                   <li>
-                    <strong>Nguyên tắc đồng ý tự nguyện:</strong> Hệ thống yêu cầu ghi nhận sự đồng ý tự nguyện của bệnh nhân hoặc người giám hộ khi tạo mới hồ sơ bệnh án.
+                    <strong>Mã hóa AES-256-GCM &amp; Xác thực 2 lớp (2FA TOTP):</strong> Khóa API/mật khẩu thiết bị IoT &amp; Camera được mã hóa AES-256-GCM ngay trên đĩa; hỗ trợ 2FA chuẩn RFC 6238 (Google Authenticator) và thu hồi phiên đăng nhập từ xa.
                   </li>
                   <li>
-                    <strong>Kiến trúc Local-First / On-Premise:</strong> 100% dữ liệu hồ sơ được lưu trữ cục bộ trên ổ cứng máy chủ phòng khám (<code>server_data/clinic_db.json</code>) và mạng LAN nội bộ, không tải lên cloud của bên thứ ba trái phép.
+                    <strong>Kiến trúc Local-First / On-Premise &amp; Ẩn danh AI:</strong> 100% hồ sơ lưu cục bộ trên ổ cứng phòng khám (<code>server_data/clinic.sqlite</code> — WAL Mode, sao lưu nóng tự động mỗi ngày). Khi gọi AI đám mây, thông tin định danh cá nhân (PII) được ẩn danh trước khi gửi đi.
+                  </li>
+                  <li>
+                    <strong>Chuẩn Bệnh án điện tử (EMR):</strong> Tham chiếu Thông tư 46/2018/TT-BYT và Thông tư 13/2025/TT-BYT về lưu trữ và truy vết lịch sử truy cập (Audit Log) không thể chối bỏ.
                   </li>
                 </ul>
               </div>

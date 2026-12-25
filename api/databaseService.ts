@@ -198,9 +198,29 @@ export class DatabaseService {
           updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS active_sessions (
+          jti TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          role TEXT NOT NULL,
+          ip TEXT,
+          user_agent TEXT,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          revoked INTEGER DEFAULT 0
+        );
+
         CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp DESC);
         CREATE INDEX IF NOT EXISTS idx_pharmacy_category ON pharmacy_catalog(category);
+        CREATE INDEX IF NOT EXISTS idx_active_sessions_email ON active_sessions(email);
       `);
+
+      // Bổ sung cột 2FA TOTP an toàn nếu DB cũ chưa có
+      try {
+        this.sqliteDb.exec(`ALTER TABLE authorized_users ADD COLUMN totp_secret TEXT`);
+      } catch {}
+      try {
+        this.sqliteDb.exec(`ALTER TABLE authorized_users ADD COLUMN totp_enabled INTEGER DEFAULT 0`);
+      } catch {}
 
       // Đảm bảo tài khoản Master Admin luôn tồn tại và APPROVED trong SQLite
       const adminEmail = (process.env.ADMIN_EMAIL || 'tranminhhuy3031998@gmail.com').toLowerCase().trim();
@@ -1091,6 +1111,153 @@ export class DatabaseService {
         console.error(`[DatabaseService] Lỗi lưu setting '${key}':`, err);
       }
     }
+  }
+
+  // ================= QUẢN LÝ MẬT KHẨU THÀNH VIÊN, 2FA TOTP & PHIÊN ĐĂNG NHẬP =================
+
+  public setUserPasswordHash(rawEmail: string, hash: string): boolean {
+    const email = rawEmail.toLowerCase().trim();
+    if (!this.sqliteDb || !this.isSqliteReady) return false;
+    const info = this.sqliteDb
+      .prepare(`UPDATE authorized_users SET password_hash = ?, updated_at = ? WHERE LOWER(email) = ?`)
+      .run(hash, new Date().toISOString(), email);
+    return info.changes > 0;
+  }
+
+  public getUserAuthRecord(rawEmail: string): {
+    user: AuthorizedUser;
+    password_hash: string | null;
+    totp_secret: string | null;
+    totp_enabled: boolean;
+  } | null {
+    const email = rawEmail.toLowerCase().trim();
+    if (!this.sqliteDb || !this.isSqliteReady) return null;
+    try {
+      const row = this.sqliteDb
+        .prepare(
+          `SELECT id, email, full_name, avatar_url, role, status, requested_at, approved_by, updated_at,
+                  password_hash, totp_secret, totp_enabled
+           FROM authorized_users
+           WHERE LOWER(email) = ?
+           LIMIT 1`
+        )
+        .get(email) as any;
+      if (!row) return null;
+      return {
+        user: {
+          id: row.id,
+          email: row.email,
+          full_name: row.full_name,
+          avatar_url: row.avatar_url,
+          role: row.role,
+          status: row.status,
+          requested_at: row.requested_at,
+          approved_by: row.approved_by,
+          updated_at: row.updated_at,
+        },
+        password_hash: row.password_hash || null,
+        totp_secret: row.totp_secret || null,
+        totp_enabled: Boolean(row.totp_enabled),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public setUserTotp(rawEmail: string, secret: string | null, enabled: boolean): boolean {
+    const email = rawEmail.toLowerCase().trim();
+    if (!this.sqliteDb || !this.isSqliteReady) return false;
+    const info = this.sqliteDb
+      .prepare(`UPDATE authorized_users SET totp_secret = ?, totp_enabled = ?, updated_at = ? WHERE LOWER(email) = ?`)
+      .run(secret, enabled ? 1 : 0, new Date().toISOString(), email);
+    return info.changes > 0;
+  }
+
+  public createSession(params: {
+    jti: string;
+    email: string;
+    role: string;
+    ip: string;
+    userAgent: string;
+    expiresInSec: number;
+  }): void {
+    if (!this.sqliteDb || !this.isSqliteReady) return;
+    const now = new Date();
+    const expires = new Date(now.getTime() + params.expiresInSec * 1000);
+    this.sqliteDb
+      .prepare(
+        `INSERT INTO active_sessions (jti, email, role, ip, user_agent, created_at, expires_at, revoked)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0)`
+      )
+      .run(
+        params.jti,
+        params.email.toLowerCase().trim(),
+        params.role,
+        params.ip || '127.0.0.1',
+        (params.userAgent || 'Client').slice(0, 240),
+        now.toISOString(),
+        expires.toISOString()
+      );
+  }
+
+  public isSessionActive(jti: string): boolean {
+    if (!this.sqliteDb || !this.isSqliteReady) return true;
+    try {
+      const row = this.sqliteDb
+        .prepare(`SELECT revoked, expires_at FROM active_sessions WHERE jti = ? LIMIT 1`)
+        .get(jti) as { revoked: number; expires_at: string } | undefined;
+      if (!row) return false;
+      if (row.revoked === 1) return false;
+      if (Date.parse(row.expires_at) < Date.now()) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public listActiveSessions(filterEmail?: string): Array<{
+    jti: string;
+    email: string;
+    role: string;
+    ip: string;
+    userAgent: string;
+    createdAt: string;
+    expiresAt: string;
+  }> {
+    if (!this.sqliteDb || !this.isSqliteReady) return [];
+    const nowIso = new Date().toISOString();
+    const rows = filterEmail
+      ? (this.sqliteDb
+          .prepare(
+            `SELECT jti, email, role, ip, user_agent as userAgent, created_at as createdAt, expires_at as expiresAt
+             FROM active_sessions
+             WHERE revoked = 0 AND expires_at > ? AND LOWER(email) = ?
+             ORDER BY created_at DESC`
+          )
+          .all(nowIso, filterEmail.toLowerCase().trim()) as any[])
+      : (this.sqliteDb
+          .prepare(
+            `SELECT jti, email, role, ip, user_agent as userAgent, created_at as createdAt, expires_at as expiresAt
+             FROM active_sessions
+             WHERE revoked = 0 AND expires_at > ?
+             ORDER BY created_at DESC`
+          )
+          .all(nowIso) as any[]);
+    return rows;
+  }
+
+  public revokeSession(jti: string): boolean {
+    if (!this.sqliteDb || !this.isSqliteReady) return false;
+    const info = this.sqliteDb.prepare(`UPDATE active_sessions SET revoked = 1 WHERE jti = ?`).run(jti);
+    return info.changes > 0;
+  }
+
+  public revokeOtherSessions(rawEmail: string, keepJti: string): number {
+    if (!this.sqliteDb || !this.isSqliteReady) return 0;
+    const info = this.sqliteDb
+      .prepare(`UPDATE active_sessions SET revoked = 1 WHERE LOWER(email) = ? AND jti != ? AND revoked = 0`)
+      .run(rawEmail.toLowerCase().trim(), keepJti);
+    return info.changes;
   }
 
   public getStorageStatus(): { mode: 'CLOUD' | 'LOCAL'; provider: string } {

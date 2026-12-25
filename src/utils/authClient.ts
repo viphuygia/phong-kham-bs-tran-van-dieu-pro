@@ -50,8 +50,14 @@ export function getAuthHeaders(): Record<string, string> {
   return headers;
 }
 
-export async function loginAdmin(emailOrUsername: string, password: string): Promise<{
+export async function loginAdmin(
+  emailOrUsername: string,
+  password: string,
+  totpCode?: string
+): Promise<{
   success: boolean;
+  requires2fa?: boolean;
+  message?: string;
   token?: string;
   user?: ClinicUser;
   error?: string;
@@ -60,7 +66,7 @@ export async function loginAdmin(emailOrUsername: string, password: string): Pro
     const res = await fetch('/api/auth/login-admin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ emailOrUsername, password }),
+      body: JSON.stringify({ emailOrUsername, password, ...(totpCode ? { totpCode } : {}) }),
     });
     const json = await res.json();
     if (res.ok && json.success && json.token && json.user) {
@@ -203,5 +209,110 @@ export async function changeAdminPassword(
     return await res.json();
   } catch (err: any) {
     return { success: false, error: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', headers: getAuthHeaders() });
+  } catch {}
+  clearSession();
+}
+
+export async function get2faStatus(): Promise<{ success: boolean; enabled: boolean }> {
+  try {
+    const res = await fetch('/api/auth/2fa/status', { headers: getAuthHeaders() });
+    return await res.json();
+  } catch {
+    return { success: false, enabled: false };
+  }
+}
+
+export async function setup2fa(): Promise<{
+  success: boolean;
+  secret?: string;
+  otpauthUri?: string;
+  error?: string;
+}> {
+  const res = await fetch('/api/auth/2fa/setup', { method: 'POST', headers: getAuthHeaders() });
+  return res.json();
+}
+
+export async function enable2fa(code: string): Promise<{ success: boolean; enabled?: boolean; error?: string }> {
+  const res = await fetch('/api/auth/2fa/enable', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ code }),
+  });
+  return res.json();
+}
+
+export async function disable2fa(code: string): Promise<{ success: boolean; enabled?: boolean; error?: string }> {
+  const res = await fetch('/api/auth/2fa/disable', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ code }),
+  });
+  return res.json();
+}
+
+export interface ActiveSessionInfo {
+  jti: string;
+  email: string;
+  role: string;
+  ip: string;
+  userAgent: string;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export async function fetchActiveSessions(): Promise<ActiveSessionInfo[]> {
+  try {
+    const res = await fetch('/api/auth/sessions', { headers: getAuthHeaders() });
+    const json = await res.json();
+    return Array.isArray(json.sessions) ? json.sessions : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function revokeSessionById(jti: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/auth/sessions/${encodeURIComponent(jti)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function revokeOtherSessions(): Promise<{ success: boolean; revokedCount?: number }> {
+  try {
+    const res = await fetch('/api/auth/sessions/revoke-others', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+    return await res.json();
+  } catch {
+    return { success: false };
+  }
+}
+
+export async function setUserPassword(
+  email: string,
+  newPassword: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/set-user-password', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ email, newPassword }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message };
   }
 }

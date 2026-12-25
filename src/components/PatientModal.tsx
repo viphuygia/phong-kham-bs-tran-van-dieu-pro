@@ -57,6 +57,9 @@ export const PatientModal: React.FC<PatientModalProps> = ({
   const [gender, setGender] = useState<'nam' | 'nu' | 'khac'>(patientToEdit?.gender || 'nam');
   const [phone, setPhone] = useState(patientToEdit?.phone || '');
   const [address, setAddress] = useState(patientToEdit?.address || '');
+  const [nationalId, setNationalId] = useState(
+    patientToEdit?.nationalId || ''
+  );
   const [healthInsuranceNumber, setHealthInsuranceNumber] = useState(
     patientToEdit?.healthInsuranceNumber || ''
   );
@@ -87,6 +90,7 @@ export const PatientModal: React.FC<PatientModalProps> = ({
     setGender(patientToEdit?.gender || 'nam');
     setPhone(patientToEdit?.phone || '');
     setAddress(patientToEdit?.address || '');
+    setNationalId(patientToEdit?.nationalId || '');
     setHealthInsuranceNumber(patientToEdit?.healthInsuranceNumber || '');
     setBloodType(patientToEdit?.bloodType || 'Chưa rõ');
     setAllergies(
@@ -175,6 +179,7 @@ export const PatientModal: React.FC<PatientModalProps> = ({
       gender,
       phone: phone.trim(),
       address: address.trim(),
+      nationalId: nationalId.trim(),
       healthInsuranceNumber: healthInsuranceNumber.trim(),
       bloodType,
       allergies: allergies.length > 0 ? allergies : ['Không có tiền sử dị ứng'],
@@ -210,6 +215,7 @@ export const PatientModal: React.FC<PatientModalProps> = ({
     gender,
     phone,
     address,
+    nationalId,
     healthInsuranceNumber,
     bloodType,
     allergies,
@@ -381,6 +387,21 @@ export const PatientModal: React.FC<PatientModalProps> = ({
                   className="w-full min-h-[42px] pl-9 pr-3.5 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600 focus:outline-hidden text-sm transition-all"
                 />
               </div>
+            </div>
+
+            <div className="sm:col-span-4">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Số CCCD / Định danh (TT 26/2025)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={12}
+                value={nationalId}
+                onChange={(e) => setNationalId(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                placeholder="12 số CCCD..."
+                className="w-full min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600 focus:outline-hidden font-mono text-xs transition-all"
+              />
             </div>
 
             <div className="sm:col-span-4">

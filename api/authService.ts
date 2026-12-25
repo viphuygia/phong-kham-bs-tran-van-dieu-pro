@@ -38,6 +38,7 @@ function resolveJwtSecret(): string {
 const JWT_SECRET = resolveJwtSecret();
 
 export interface TokenPayload {
+  jti?: string;
   email: string;
   role: 'SUPER_ADMIN' | 'DOCTOR' | 'RECEPTIONIST' | 'PHARMACIST';
   status: 'APPROVED' | 'PENDING' | 'REVOKED';
@@ -77,6 +78,7 @@ export function signToken(
   const now = Math.floor(Date.now() / 1000);
   const fullPayload: TokenPayload = {
     ...payload,
+    jti: payload.jti || crypto.randomBytes(12).toString('hex'),
     iat: now,
     exp: now + expiresInSec,
   };
@@ -196,4 +198,28 @@ export async function verifyMasterAdmin(emailOrUser: string, pass: string): Prom
   }
 
   return false;
+}
+
+/**
+ * Xác thực đăng nhập cho cả Master Admin lẫn bất kỳ thành viên APPROVED nào đã được cấp mật khẩu
+ */
+export async function verifyUserCredentials(
+  emailOrUser: string,
+  pass: string
+): Promise<{ valid: boolean; email?: string; isMasterAdmin?: boolean }> {
+  const adminEmail = (process.env.ADMIN_EMAIL || 'tranminhhuy3031998@gmail.com').toLowerCase().trim();
+  const inputUser = String(emailOrUser || '').toLowerCase().trim();
+
+  if (inputUser === adminEmail || inputUser === 'admin' || inputUser === 'bstranvandieu') {
+    const ok = await verifyMasterAdmin(inputUser, pass);
+    return ok ? { valid: true, email: adminEmail, isMasterAdmin: true } : { valid: false };
+  }
+
+  const record = dbService.getUserAuthRecord(inputUser);
+  if (!record || record.user.status !== 'APPROVED' || !record.password_hash) {
+    return { valid: false };
+  }
+
+  const ok = verifyPasswordWithSalt(pass, record.password_hash);
+  return ok ? { valid: true, email: record.user.email, isMasterAdmin: false } : { valid: false };
 }
